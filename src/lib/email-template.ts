@@ -97,22 +97,43 @@ export function formatItemDate(date: string | undefined, locale: Locale): string
   }).format(d);
 }
 
-/** Converte quebras de linha simples do corpo em parágrafos/quebras HTML. */
-function corpoToHtml(corpo: string): string {
-  return esc(corpo.trim()).replace(/\n{2,}/g, '</p><p style="margin:0 0 12px 0;">').replace(/\n/g, '<br>');
+/**
+ * Texto com parágrafos (\n\n) e quebras (\n) → um <p> POR parágrafo, cada um com
+ * o estilo completo. Antes era um <p> aberto por fora e `</p><p style="margin">`
+ * no meio: do 2º parágrafo em diante o texto perdia fonte/cor/tamanho e o Gmail
+ * mostrava preto e menor (visto num email real, dez/2026).
+ */
+function paragraphsHtml(text: string, attrs: string): string {
+  return text
+    .trim()
+    .split(/\n{2,}/)
+    .filter((p) => p.trim())
+    .map((p) => `<p ${attrs}>${esc(p.trim()).replace(/\n/g, '<br>')}</p>`)
+    .join('');
 }
 
 export type EmailTheme = 'light' | 'dark';
 
 /** Tokens de cor por tema. O header (gradiente indigo + badge branco "N" +
  *  wordmark) e os botões de feedback (emerald/red) são IGUAIS nos dois temas —
- *  só o "chrome" do corpo muda. */
+ *  só o "chrome" do corpo muda.
+ *
+ *  Escuro (dez/2026, pedido do Ayrton): fundo AZUL-MARINHO profundo (não cinza
+ *  ardósia). A HIERARQUIA vem de uma escada de tom + tamanho + peso, não do
+ *  contraste com o fundo: título branco puro 26px/800 → subtítulo branco azulado
+ *  18px/500 → parágrafo cinza-azulado claro 16px/400 → fonte·data mais apagada.
+ *  Antes título e parágrafo eram quase o mesmo branco e tudo se embaralhava. Todos os pares texto/fundo passam de 4.5:1 (WCAG AA) nos dois
+ *  temas; o teste `contrastRatio` trava isso. */
 interface ThemeTokens {
   bodyBg: string;
   cardBg: string;
   cardBorder: string;
   intro: string;
   title: string;
+  /** Subtítulo do destaque (a "linha fina") — entre o título e o parágrafo. */
+  subtitle: string;
+  /** Rótulo em negrito dos tópicos ("Preços:") — tom de destaque, não de título. */
+  label: string;
   meta: string;
   body: string;
   link: string;
@@ -126,25 +147,78 @@ interface ThemeTokens {
   boxBorder: string;
 }
 
-const THEMES: Record<EmailTheme, ThemeTokens> = {
+export const THEMES: Record<EmailTheme, ThemeTokens> = {
   light: {
-    bodyBg: '#F8FAFC', cardBg: '#ffffff', cardBorder: '#E2E8F0',
-    intro: '#0F172A', title: '#0F172A', meta: '#64748B', body: '#334155',
-    link: '#4F46E5', divider: '#E2E8F0', helpful: '#64748B', footer: '#94A3B8',
+    bodyBg: '#F8FAFC', cardBg: '#FFFFFF', cardBorder: '#E2E8F0',
+    intro: '#1E293B', title: '#0F172A', subtitle: '#1E293B', label: '#4338CA',
+    meta: '#64748B', body: '#475569',
+    link: '#4F46E5', divider: '#E2E8F0', helpful: '#64748B', footer: '#64748B',
     accent: '#4F46E5', boxBg: '#EEF2FF', boxBorder: '#C7D2FE',
   },
   dark: {
-    bodyBg: '#0F172A', cardBg: '#1E293B', cardBorder: '#334155',
-    intro: '#E2E8F0', title: '#F1F5F9', meta: '#64748B', body: '#94A3B8',
-    link: '#818CF8', divider: '#334155', helpful: '#64748B', footer: '#64748B',
-    accent: '#818CF8', boxBg: '#1E1B4B', boxBorder: '#3730A3',
+    bodyBg: '#070E24', cardBg: '#0D1838', cardBorder: '#1F2D5C',
+    intro: '#DDE4F7', title: '#FFFFFF', subtitle: '#DDE4F7', label: '#A5B4FC',
+    meta: '#8C9CC8', body: '#C0CAE4',
+    link: '#A5B4FC', divider: '#1F2D5C', helpful: '#A3B1D6', footer: '#A3B1D6',
+    accent: '#A5B4FC', boxBg: '#16245A', boxBorder: '#2B3E8C',
   },
 };
 
+/** Inter onde o cliente carrega fonte da web (Mail da Apple/iOS, alguns outros);
+ *  Gmail ignora fonte externa e cai na pilha do sistema — mesmo desenho geral. */
+const FONT_STACK = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const FONT_LINK = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap';
+
+/**
+ * Modo escuro AUTOMÁTICO pelo cliente de email. O HTML sai no tema base (inline,
+ * o que todo cliente lê) e cada elemento ganha uma classe de papel (`nf-title`,
+ * `nf-body`...). Clientes que respeitam `prefers-color-scheme` (Mail da Apple,
+ * iOS, Outlook Mac, Samsung...) trocam pra paleta escura NOSSA via este <style>
+ * — em vez de inverter as cores por conta própria (que é como nascia texto escuro
+ * em fundo escuro). `[data-ogsc]`/`[data-ogsb]` são os seletores do modo escuro
+ * do Outlook.com. ⚠️ O app do Gmail ignora media query e aplica a inversão dele;
+ * lá não há controle total (limite conhecido de email).
+ */
+function darkModeCss(d: ThemeTokens): string {
+  const rules = (prefix: string) => `
+${prefix}.nf-page{background:${d.bodyBg} !important;}
+${prefix}.nf-card{background:${d.cardBg} !important;border-color:${d.cardBorder} !important;}
+${prefix}.nf-title{color:${d.title} !important;}
+${prefix}.nf-intro{color:${d.intro} !important;}
+${prefix}.nf-subtitle{color:${d.subtitle} !important;}
+${prefix}.nf-label{color:${d.label} !important;}
+${prefix}.nf-body{color:${d.body} !important;}
+${prefix}.nf-meta{color:${d.meta} !important;}
+${prefix}.nf-link{color:${d.link} !important;}
+${prefix}.nf-accent{color:${d.accent} !important;}
+${prefix}.nf-helpful{color:${d.helpful} !important;}
+${prefix}.nf-footer{color:${d.footer} !important;}
+${prefix}.nf-divider{border-color:${d.divider} !important;}
+${prefix}.nf-bar{border-left-color:${d.accent} !important;}
+${prefix}.nf-box{background:${d.boxBg} !important;border-color:${d.boxBorder} !important;}`;
+  return `
+:root{color-scheme:light dark;supported-color-schemes:light dark;}
+@media (prefers-color-scheme: dark){${rules('')}
+}
+${rules('[data-ogsc] ')}
+[data-ogsb] .nf-page{background:${d.bodyBg} !important;}
+[data-ogsb] .nf-card{background:${d.cardBg} !important;}
+[data-ogsb] .nf-box{background:${d.boxBg} !important;}`;
+}
+
+/** Contraste WCAG entre duas cores #RRGGBB (1 a 21). Exportado pros testes. */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const f = (ch: number) => (ch <= 0.03928 ? ch / 12.92 : ((ch + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl);
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 /** Resolve o tema: opção explícita → env `EMAIL_THEME` → 'light' (default).
- *  Default light mantém produção intacta; pra flipar pra dark depois, basta
- *  setar `EMAIL_THEME=dark` (sem mexer no código). ⚠️ dark mode em email é
- *  instável em alguns clients (Gmail dark inverte cores) — ver docs. */
+ *  O tema base é o que vai inline; o escuro do cliente vem do `darkModeCss`. */
 function resolveTheme(explicit?: EmailTheme): EmailTheme {
   if (explicit) return explicit;
   return process.env.EMAIL_THEME === 'dark' ? 'dark' : 'light';
@@ -153,11 +227,12 @@ function resolveTheme(explicit?: EmailTheme): EmailTheme {
 /**
  * Monta o HTML do email a partir do briefing (conteúdo já na voz final).
  * O LLM NÃO gera HTML — só conteúdo estruturado. Aqui o template é fixo,
- * controlado e consistente (base pra identidade visual depois).
+ * controlado e consistente.
  *
- * `opts.theme` escolhe light (default, produção) ou dark; sem opção, cai no env
- * `EMAIL_THEME`. Usa placeholders {{FEEDBACK_URL_YES/NO}} que delivery.ts
- * substitui após conhecer o delivery_id.
+ * `opts.theme` escolhe o tema BASE light (default, produção) ou dark; sem opção,
+ * cai no env `EMAIL_THEME`. Em qualquer caso o email também carrega o modo escuro
+ * automático (`darkModeCss`). Usa placeholders {{FEEDBACK_URL_YES/NO}} que
+ * delivery.ts substitui após conhecer o delivery_id.
  */
 export function renderEmailHtml(
   briefing: Briefing,
@@ -176,52 +251,60 @@ export function renderEmailHtml(
   const rapidas = indexed.filter(({ item }) => item.formato === 'rapida');
   const blocos = indexed.filter(({ item }) => item.formato !== 'rapida');
 
+  // Estilos de texto reutilizados (classe de papel + inline do tema base).
+  const bodyP = `class="nf-body" style="margin:0 0 18px 0;font-size:16px;line-height:1.75;font-weight:400;color:${c.body};"`;
+  const label = (cls: string) =>
+    `class="${cls}" style="margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${c.accent};"`;
+  const linkStyle = `class="nf-link" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;"`;
+
   const metaOf = (item: BriefingItem): string => {
     const fonte = esc(item.fonte);
     const data = formatItemDate(item.data_publicacao, locale);
     return data ? `${fonte} &middot; ${esc(data)}` : fonte; // fonte · data (data só quando válida)
   };
+  const metaP = (item: BriefingItem) =>
+    `<p class="nf-meta" style="margin:0 0 22px 0;font-size:12px;font-weight:500;color:${c.meta};text-transform:uppercase;letter-spacing:0.06em;">${metaOf(item)}</p>`;
   // Link de compartilhamento → página pública /n/[briefingId]/[idx] (issue #6).
   // Só quando há briefingId (entrega real); no preview do CLI fica sem.
   const shareLinkOf = (idx: number): string =>
     opts.briefingId
-      ? `<span style="margin:0 10px;color:${c.meta};">·</span><a href="${SITE_URL}/n/${opts.briefingId}/${idx}?utm_source=email&amp;utm_medium=share" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.shareItem}</a>`
+      ? `<span class="nf-meta" style="margin:0 10px;color:${c.meta};">·</span><a href="${SITE_URL}/n/${opts.briefingId}/${idx}?utm_source=email&amp;utm_medium=share" ${linkStyle} target="_blank" rel="noopener">${t.shareItem}</a>`
       : '';
   const linksOf = (item: BriefingItem, idx: number): string =>
-    `<a href="${item.url}" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.readSource}</a>${shareLinkOf(idx)}`;
+    `<a href="${item.url}" ${linkStyle} target="_blank" rel="noopener">${t.readSource}</a>${shareLinkOf(idx)}`;
+  // Título = topo da escada: maior, mais pesado e mais claro (escuro) / escuro
+  // (claro) que tudo abaixo. A hierarquia vem de TAMANHO + PESO + TOM, não de
+  // contraste com o fundo (o fundo é o mesmo pra todo mundo).
+  const titleH2 = (item: BriefingItem, size: number) => `
+        <h2 style="margin:0 0 12px 0;font-size:${size}px;line-height:1.25;font-weight:800;letter-spacing:-0.02em;">
+          <a href="${item.url}" class="nf-title" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${esc(item.titulo)}</a>
+        </h2>`;
 
   const renderDestaque = (item: BriefingItem, idx: number): string => {
-    const secao = item.secao
-      ? `<p style="margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${c.accent};">${esc(item.secao)}</p>`
-      : '';
+    const secao = item.secao ? `<p ${label('nf-accent')}>${esc(item.secao)}</p>` : '';
     const subtitulo = item.subtitulo
-      ? `<p style="margin:0 0 10px 0;font-size:16px;line-height:1.5;color:${c.intro};">${esc(item.subtitulo)}</p>`
+      ? `<p class="nf-subtitle" style="margin:0 0 14px 0;font-size:18px;line-height:1.5;font-weight:500;color:${c.subtitle};">${esc(item.subtitulo)}</p>`
       : '';
-    const paragrafos = (item.paragrafos ?? [])
-      .map((p) => `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.7;color:${c.body};">${esc(p)}</p>`)
-      .join('');
+    const paragrafos = (item.paragrafos ?? []).map((p) => `<p ${bodyP}>${esc(p)}</p>`).join('');
     const topicos = (item.topicos ?? []).length
-      ? `<div style="margin:4px 0 16px 0;padding:2px 0 2px 14px;border-left:3px solid ${c.accent};">${(item.topicos ?? [])
+      ? `<div class="nf-bar" style="margin:4px 0 18px 0;padding:2px 0 2px 14px;border-left:3px solid ${c.accent};">${(item.topicos ?? [])
           .map(
             (tp) =>
-              `<p style="margin:0 0 8px 0;font-size:15px;line-height:1.6;color:${c.body};"><strong style="color:${c.title};">${esc(tp.rotulo)}:</strong> ${esc(tp.texto)}</p>`,
+              `<p class="nf-body" style="margin:0 0 10px 0;font-size:16px;line-height:1.65;color:${c.body};"><strong class="nf-label" style="color:${c.label};font-weight:700;">${esc(tp.rotulo)}:</strong> ${esc(tp.texto)}</p>`,
           )
           .join('')}</div>`
       : '';
     const fechamento = item.fechamento
-      ? `<div style="margin:0 0 16px 0;padding:12px 16px;border-radius:10px;background:${c.boxBg};border:1px solid ${c.boxBorder};">
-          <p style="margin:0 0 4px 0;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:${c.accent};">${t.whyItMatters}</p>
-          <p style="margin:0;font-size:15px;line-height:1.6;color:${c.intro};">${esc(item.fechamento)}</p>
+      ? `<div class="nf-box" style="margin:0 0 18px 0;padding:14px 16px;border-radius:10px;background:${c.boxBg};border:1px solid ${c.boxBorder};">
+          <p class="nf-accent" style="margin:0 0 4px 0;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:${c.accent};">${t.whyItMatters}</p>
+          <p class="nf-subtitle" style="margin:0;font-size:16px;line-height:1.65;font-weight:500;color:${c.subtitle};">${esc(item.fechamento)}</p>
         </div>`
       : '';
     return `
-      <div style="margin:0 0 32px 0;padding:0 0 32px 0;border-bottom:1px solid ${c.divider};">
-        ${secao}
-        <h2 style="margin:0 0 8px 0;font-size:21px;line-height:1.3;font-weight:700;">
-          <a href="${item.url}" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${esc(item.titulo)}</a>
-        </h2>
+      <div class="nf-divider" style="margin:0 0 40px 0;padding:0 0 36px 0;border-bottom:1px solid ${c.divider};">
+        ${secao}${titleH2(item, 26)}
         ${subtitulo}
-        <p style="margin:0 0 16px 0;font-size:12px;color:${c.meta};text-transform:uppercase;letter-spacing:0.04em;">${metaOf(item)}</p>
+        ${metaP(item)}
         ${paragrafos}${topicos}${fechamento}
         ${linksOf(item, idx)}
       </div>`;
@@ -229,12 +312,10 @@ export function renderEmailHtml(
 
   // Legado (sem `formato`): o layout de antes da fase 1, bloco único de texto.
   const renderLegado = (item: BriefingItem, idx: number): string => `
-      <div style="margin:0 0 28px 0;padding:0 0 28px 0;border-bottom:1px solid ${c.divider};">
-        <h2 style="margin:0 0 8px 0;font-size:18px;line-height:1.35;font-weight:600;">
-          <a href="${item.url}" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${esc(item.titulo)}</a>
-        </h2>
-        <p style="margin:0 0 10px 0;font-size:12px;color:${c.meta};text-transform:uppercase;letter-spacing:0.04em;">${metaOf(item)}</p>
-        <p style="margin:0 0 14px 0;font-size:15px;line-height:1.65;color:${c.body};">${corpoToHtml(item.corpo)}</p>
+      <div class="nf-divider" style="margin:0 0 28px 0;padding:0 0 28px 0;border-bottom:1px solid ${c.divider};">
+        ${titleH2(item, 21)}
+        ${metaP(item)}
+        ${paragraphsHtml(item.corpo, bodyP)}
         ${linksOf(item, idx)}
       </div>`;
 
@@ -244,17 +325,19 @@ export function renderEmailHtml(
 
   const rapidasHtml = rapidas.length
     ? `
-      <div style="margin:0 0 32px 0;padding:0 0 24px 0;border-bottom:1px solid ${c.divider};">
-        <p style="margin:0 0 16px 0;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${c.accent};">${t.quickHits}</p>
+      <div class="nf-divider" style="margin:0 0 32px 0;padding:0 0 24px 0;border-bottom:1px solid ${c.divider};">
+        <p ${label('nf-accent')}>${t.quickHits}</p>
         ${rapidas
           .map(
             ({ item }) => `
-        <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:${c.body};">
-          <span style="color:${c.accent};font-weight:700;">&rarr;</span>
-          <a href="${item.url}" style="color:${c.title};text-decoration:none;font-weight:700;" target="_blank" rel="noopener">${esc(item.titulo)}.</a>
-          ${esc(item.corpo)}
-          <span style="font-size:12px;color:${c.meta};white-space:nowrap;">(${metaOf(item)})</span>
-        </p>`,
+        <div style="margin:0 0 22px 0;">
+          <p style="margin:0 0 6px 0;font-size:17px;line-height:1.35;font-weight:700;letter-spacing:-0.01em;">
+            <span class="nf-accent" style="color:${c.accent};">&rarr;</span>
+            <a href="${item.url}" class="nf-title" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${esc(item.titulo)}</a>
+          </p>
+          <p class="nf-body" style="margin:0 0 6px 0;font-size:15px;line-height:1.65;color:${c.body};">${esc(item.corpo)}</p>
+          <p class="nf-meta" style="margin:0;font-size:12px;font-weight:500;color:${c.meta};text-transform:uppercase;letter-spacing:0.06em;">${metaOf(item)}</p>
+        </div>`,
           )
           .join('')}
       </div>`
@@ -264,17 +347,24 @@ export function renderEmailHtml(
 
   // Data da edição no header (formato amigável; vazio se ausente/inválida).
   const headerDate = formatItemDate(briefing.data_referencia, locale);
+  const footerLink = `class="nf-link" style="color:${c.link};text-decoration:none;"`;
 
   return `<!DOCTYPE html>
 <html lang="${HTML_LANG[locale]}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
 <title>${esc(briefing.assunto ?? t.titleFallback)}</title>
+<link rel="stylesheet" href="${FONT_LINK}">
+<style>${darkModeCss(THEMES.dark)}
+</style>
 </head>
-<body style="margin:0;padding:0;background:${c.bodyBg};">
-  <div style="max-width:600px;margin:0 auto;padding:32px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <div style="border-radius:14px;overflow:hidden;border:1px solid ${c.cardBorder};background:${c.cardBg};">
+<body class="nf-page" style="margin:0;padding:0;background:${c.bodyBg};">
+ <div class="nf-page" style="background:${c.bodyBg};">
+  <div style="max-width:600px;margin:0 auto;padding:32px 20px;font-family:${FONT_STACK};">
+    <div class="nf-card" style="border-radius:14px;overflow:hidden;border:1px solid ${c.cardBorder};background:${c.cardBg};">
       <!-- Header de marca: gradiente indigo (cor sólida de fallback p/ clients sem gradient) -->
       <div style="background-color:#4F46E5;background-image:linear-gradient(135deg,#312E81,#4F46E5);padding:22px 28px;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
@@ -290,36 +380,37 @@ export function renderEmailHtml(
 
       <!-- Conteúdo -->
       <div style="padding:32px 28px;">
-        ${intro ? `<p style="margin:0 0 28px 0;font-size:16px;line-height:1.6;color:${c.intro};">${corpoToHtml(intro)}</p>` : ''}
+        ${intro ? paragraphsHtml(intro, `class="nf-intro" style="margin:0 0 28px 0;font-size:17px;line-height:1.6;color:${c.intro};"`) : ''}
         ${itemsHtml}
 
         <div style="margin-top:8px;text-align:center;">
-          <p style="margin:0 0 12px 0;font-size:14px;color:${c.helpful};">${t.helpful}</p>
+          <p class="nf-helpful" style="margin:0 0 12px 0;font-size:14px;color:${c.helpful};">${t.helpful}</p>
           <a href="{{FEEDBACK_URL_YES}}" style="display:inline-block;margin:0 6px;padding:9px 20px;border-radius:8px;background:#059669;color:#fff;text-decoration:none;font-size:14px;font-weight:600;" target="_blank" rel="noopener">${t.yes}</a>
           <a href="{{FEEDBACK_URL_NO}}" style="display:inline-block;margin:0 6px;padding:9px 20px;border-radius:8px;background:#DC2626;color:#fff;text-decoration:none;font-size:14px;font-weight:600;" target="_blank" rel="noopener">${t.no}</a>
         </div>
       </div>
     </div>
     <!-- Footer padrão: marca, convite a compartilhar, ajuste de preferências e contato (issue #26) -->
-    <div style="margin:22px 4px 0 4px;text-align:center;font-size:12px;line-height:1.7;color:${c.footer};">
+    <div class="nf-footer" style="margin:22px 4px 0 4px;text-align:center;font-size:12px;line-height:1.7;color:${c.footer};">
       <p style="margin:0 0 12px 0;">
-        <a href="${SITE_URL}" style="color:${c.link};text-decoration:none;font-weight:700;font-size:14px;letter-spacing:-0.01em;" target="_blank" rel="noopener">NewsFlow</a>
+        <a href="${SITE_URL}" class="nf-link" style="color:${c.link};text-decoration:none;font-weight:700;font-size:14px;letter-spacing:-0.01em;" target="_blank" rel="noopener">NewsFlow</a>
       </p>
       <p style="margin:0 0 6px 0;">
         ${t.footerShare}
-        <a href="${SITE_URL}" style="color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${esc(SITE_HOST)}</a>
+        <a href="${SITE_URL}" ${footerLink} target="_blank" rel="noopener">${esc(SITE_HOST)}</a>
       </p>
       <p style="margin:0 0 6px 0;">
         ${t.footerPrefs}
-        <a href="${SITE_URL}/settings" style="color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.footerPrefsLink}</a>.
+        <a href="${SITE_URL}/settings" ${footerLink} target="_blank" rel="noopener">${t.footerPrefsLink}</a>.
       </p>
       <p style="margin:0 0 14px 0;">
         ${t.footerContact}
-        <a href="mailto:${SUPPORT_EMAIL}" style="color:${c.link};text-decoration:none;">${SUPPORT_EMAIL}</a>
+        <a href="mailto:${SUPPORT_EMAIL}" ${footerLink}>${SUPPORT_EMAIL}</a>
       </p>
-      <p style="margin:0;opacity:0.75;">${t.footer}</p>
+      <p style="margin:0;">${t.footer}</p>
     </div>
   </div>
+ </div>
 </body>
 </html>`;
 }

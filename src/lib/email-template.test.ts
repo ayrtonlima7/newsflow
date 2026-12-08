@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatItemDate, renderEmailHtml } from './email-template';
+import { formatItemDate, renderEmailHtml, contrastRatio, THEMES } from './email-template';
 import type { Briefing } from './types';
 
 describe('formatItemDate', () => {
@@ -59,10 +59,10 @@ describe('renderEmailHtml — tema', () => {
     expect(html).not.toContain('background:#0F172A');
   });
 
-  it('theme:dark usa fundo slate-900 e card slate-800', () => {
+  it('theme:dark usa fundo e card azul-marinho', () => {
     const html = renderEmailHtml(base, 'pt', { theme: 'dark' });
-    expect(html).toContain('background:#0F172A');
-    expect(html).toContain('#1E293B');
+    expect(html).toContain(`background:${THEMES.dark.bodyBg}`);
+    expect(html).toContain(`background:${THEMES.dark.cardBg}`);
   });
 
   it('os dois temas mantêm o header de marca (gradiente indigo + wordmark)', () => {
@@ -147,5 +147,83 @@ describe('renderEmailHtml — destaques + rápidas (fase 1)', () => {
     const html = renderEmailHtml(legado, 'pt');
     expect(html).toContain('Linha 1</p><p');
     expect(html).not.toContain('Rápidas');
+  });
+});
+
+describe('cores, modo escuro e fonte', () => {
+  const base: Briefing = { data_referencia: '2026-12-08', assunto: 'A', intro: 'Oi', itens: [] };
+
+  it('todo texto passa de 4.5:1 (WCAG AA) no fundo onde aparece, nos dois temas', () => {
+    for (const c of Object.values(THEMES)) {
+      for (const fg of [c.title, c.intro, c.subtitle, c.label, c.body, c.meta, c.link, c.accent, c.helpful]) {
+        expect(contrastRatio(fg, c.cardBg)).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const fg of [c.subtitle, c.accent]) expect(contrastRatio(fg, c.boxBg)).toBeGreaterThanOrEqual(4.5);
+      for (const fg of [c.footer, c.link]) expect(contrastRatio(fg, c.bodyBg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('hierarquia de tom: título > subtítulo > parágrafo > fonte·data, nos dois temas', () => {
+    for (const c of Object.values(THEMES)) {
+      const on = (fg: string) => contrastRatio(fg, c.cardBg);
+      expect(on(c.title)).toBeGreaterThan(on(c.subtitle));
+      expect(on(c.subtitle)).toBeGreaterThan(on(c.body));
+      expect(on(c.body)).toBeGreaterThan(on(c.meta));
+      // título e parágrafo precisam se distinguir entre si (não só do fundo)
+      expect(contrastRatio(c.title, c.body)).toBeGreaterThanOrEqual(1.5);
+      // parágrafo segue confortável pra leitura longa (AAA = 7:1)
+      expect(on(c.body)).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it('hierarquia de tamanho/peso: título 26px/800 > subtítulo 18px/500 > parágrafo 16px/400', () => {
+    const html = renderEmailHtml(
+      {
+        ...base,
+        itens: [
+          {
+            titulo: 'T', fonte: 'F', url: 'https://ex.com', data_publicacao: '', relevancia: 'Alta', corpo: 'c',
+            formato: 'destaque', subtitulo: 'Sub', paragrafos: ['Par'], topicos: [{ rotulo: 'Rot', texto: 'x' }],
+          },
+          { titulo: 'R', fonte: 'F', url: 'https://ex.com/r', data_publicacao: '', relevancia: 'Alta', corpo: 'Rap', formato: 'rapida' },
+        ],
+      },
+      'pt',
+    );
+    expect(html).toMatch(/<h2 style="[^"]*font-size:26px;[^"]*font-weight:800;/);
+    expect(html).toMatch(/class="nf-subtitle" style="[^"]*font-size:18px;[^"]*font-weight:500;[^"]*">Sub</);
+    expect(html).toMatch(/class="nf-body" style="[^"]*font-size:16px;[^"]*font-weight:400;[^"]*">Par</);
+    // rótulo do tópico usa o tom de destaque, não o de título
+    expect(html).toContain('class="nf-label"');
+    // rápida: título e texto em linhas separadas
+    expect(html).toMatch(/class="nf-title"[^>]*>R<\/a>\s*<\/p>\s*<p class="nf-body"[^>]*>Rap<\/p>/);
+  });
+
+  it('carrega o modo escuro automático (color-scheme + media query + Outlook)', () => {
+    const html = renderEmailHtml(base, 'pt');
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('@media (prefers-color-scheme: dark)');
+    expect(html).toContain(`.nf-title{color:${THEMES.dark.title} !important;}`);
+    expect(html).toContain('[data-ogsc] .nf-body');
+    expect(html).toContain('class="nf-card"');
+  });
+
+  it('usa Inter com a fonte do sistema de reserva', () => {
+    const html = renderEmailHtml(base, 'pt');
+    expect(html).toContain('family=Inter');
+    expect(html).toContain("font-family:'Inter',-apple-system");
+  });
+
+  it('cada parágrafo do texto legado e da intro tem o estilo completo', () => {
+    const html = renderEmailHtml(
+      {
+        ...base,
+        intro: 'Linha A\n\nLinha B',
+        itens: [{ titulo: 'T', fonte: 'F', url: 'https://ex.com', data_publicacao: '', relevancia: 'Alta', corpo: 'P1\n\nP2' }],
+      },
+      'pt',
+    );
+    const pStyled = (txt: string) => new RegExp(`<p class="nf-(body|intro)" style="[^"]*font-size:\\d+px[^"]*">${txt}</p>`);
+    for (const txt of ['Linha A', 'Linha B', 'P1', 'P2']) expect(html).toMatch(pStyled(txt));
   });
 });

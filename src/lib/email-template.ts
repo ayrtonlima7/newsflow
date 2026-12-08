@@ -211,6 +211,18 @@ ${rules('[data-ogsc] ')}
 [data-ogsb] .nf-box{background:${d.boxBg} !important;}`;
 }
 
+/** Tela larga (Gmail web, Apple Mail no computador): o card volta a flutuar
+ *  com espaço em volta, borda e cantos. Vem ANTES do darkModeCss pra a cor da
+ *  borda do modo escuro prevalecer. Cliente que ignora media query fica no
+ *  layout de celular (ponta a ponta), que também funciona no computador. */
+function wideScreenCss(c: ThemeTokens): string {
+  return `
+@media only screen and (min-width:640px){
+.nf-shell{padding:32px 0 !important;}
+.nf-card{border:1px solid ${c.cardBorder} !important;border-radius:14px !important;}
+}`;
+}
+
 /** Contraste WCAG entre duas cores #RRGGBB (1 a 21). Exportado pros testes. */
 export function contrastRatio(a: string, b: string): number {
   const lum = (hex: string) => {
@@ -307,10 +319,10 @@ export function renderEmailHtml(
       : '';
     // Foto (fase 3): og:image da matéria, direto do site do veículo, com crédito
     // e link pra matéria. `width` em ATRIBUTO porque o Outlook ignora largura
-    // em CSS; 542 = largura útil do card (600 − margens − bordas).
+    // em CSS; 544 = largura útil do card (600 − 2×28 de padding interno).
     const foto = item.imagem_url
       ? `<a href="${item.url}" target="_blank" rel="noopener" style="text-decoration:none;">
-          <img src="${esc(item.imagem_url)}" width="542" alt="${esc(item.titulo)}" style="display:block;width:100%;max-width:542px;height:auto;border:0;border-radius:10px;" />
+          <img src="${esc(item.imagem_url)}" width="544" alt="${esc(item.titulo)}" style="display:block;width:100%;max-width:544px;height:auto;border:0;border-radius:10px;" />
         </a>
         <p class="nf-meta" style="margin:8px 0 22px 0;font-size:11px;color:${c.meta};">${t.photoCredit}: ${esc(item.fonte)}</p>`
       : '';
@@ -372,13 +384,16 @@ export function renderEmailHtml(
 <meta name="supported-color-schemes" content="light dark">
 <title>${esc(briefing.assunto ?? t.titleFallback)}</title>
 <link rel="stylesheet" href="${FONT_LINK}">
-<style>${darkModeCss(THEMES.dark)}
+<style>${wideScreenCss(c)}${darkModeCss(THEMES.dark)}
 </style>
 </head>
 <body class="nf-page" style="margin:0;padding:0;background:${c.bodyBg};">
  <div class="nf-page" style="background:${c.bodyBg};">
-  <div style="max-width:600px;margin:0 auto;padding:32px 20px;font-family:${FONT_STACK};">
-    <div class="nf-card" style="border-radius:14px;overflow:hidden;border:1px solid ${c.cardBorder};background:${c.cardBg};">
+  <!-- Celular (base, inline): card de ponta a ponta, SEM moldura externa — o
+       texto ganha a largura toda e o respiro vem só do padding interno.
+       Tela larga (media query): card flutuante com borda e cantos. -->
+  <div class="nf-shell" style="max-width:600px;margin:0 auto;padding:0;font-family:${FONT_STACK};">
+    <div class="nf-card" style="overflow:hidden;background:${c.cardBg};">
       <!-- Header de marca: gradiente indigo (cor sólida de fallback p/ clients sem gradient) -->
       <div style="background-color:#4F46E5;background-image:linear-gradient(135deg,#312E81,#4F46E5);padding:22px 28px;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
@@ -405,7 +420,7 @@ export function renderEmailHtml(
       </div>
     </div>
     <!-- Footer padrão: marca, convite a compartilhar, ajuste de preferências e contato (issue #26) -->
-    <div class="nf-footer" style="margin:22px 4px 0 4px;text-align:center;font-size:12px;line-height:1.7;color:${c.footer};">
+    <div class="nf-footer" style="margin:0;padding:24px 28px 32px 28px;text-align:center;font-size:12px;line-height:1.7;color:${c.footer};">
       <p style="margin:0 0 12px 0;">
         <a href="${SITE_URL}" class="nf-link" style="color:${c.link};text-decoration:none;font-weight:700;font-size:14px;letter-spacing:-0.01em;" target="_blank" rel="noopener">NewsFlow</a>
       </p>

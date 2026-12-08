@@ -177,7 +177,7 @@ describe('foto do destaque (fase 3)', () => {
       { data_referencia: '2026-12-08', itens: [{ ...destaque, imagem_url: 'https://cdn.ex.com/f.jpg?w=1&h=2' }] },
       'pt',
     );
-    expect(html).toContain('<img src="https://cdn.ex.com/f.jpg?w=1&amp;h=2" width="542" alt="Título &quot;X&quot;"');
+    expect(html).toContain('<img src="https://cdn.ex.com/f.jpg?w=1&amp;h=2" width="544" alt="Título &quot;X&quot;"');
     expect(html).toMatch(/<a href="https:\/\/ex.com\/d"[^>]*>\s*<img/);
     expect(html).toContain('Foto: CNN Brasil');
     // a foto vem DEPOIS da fonte·data e ANTES dos parágrafos
@@ -248,6 +248,14 @@ describe('cores, modo escuro e fonte', () => {
     expect(html).toContain(`.nf-title{color:${THEMES.dark.title} !important;}`);
     expect(html).toContain('[data-ogsc] .nf-body');
     expect(html).toContain('class="nf-card"');
+  });
+
+  it('celular: card de ponta a ponta (sem moldura externa); tela larga: card flutuante', () => {
+    const html = renderEmailHtml(base, 'pt');
+    expect(html).toMatch(/class="nf-shell" style="[^"]*padding:0;/);
+    expect(html).not.toMatch(/class="nf-card" style="[^"]*border-radius/);
+    expect(html).toContain('@media only screen and (min-width:640px)');
+    expect(html).toContain('.nf-shell{padding:32px 0 !important;}');
   });
 
   it('usa Inter com a fonte do sistema de reserva', () => {

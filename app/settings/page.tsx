@@ -11,6 +11,7 @@ import { canDeliver, isFreeMode, type SubscriptionStatus } from '@/src/lib/subsc
 import { getLocale } from '../_i18n/locale';
 import { getDictionary, translate } from '@/src/lib/messages';
 import type { ProfileUpdateInput } from './actions';
+import { normalizeEstilo } from '@/src/lib/onboarding-options';
 
 // O pipeline (curate + email + send) pode levar ~60s. Server actions desta rota herdam.
 export const maxDuration = 60;
@@ -74,6 +75,7 @@ export default async function SettingsPage({
     referencias: profile.referencias ?? [],
     ignorar: profile.ignorar ?? [],
     frequencia: profile.frequencia ?? '',
+    estilo_leitura: normalizeEstilo(profile.estilo_leitura),
     horario: profile.horario ?? '08:00',
   };
 

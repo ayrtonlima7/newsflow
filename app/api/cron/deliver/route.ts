@@ -163,6 +163,7 @@ async function processDeliveries(
           referencias: profile.referencias ?? [],
           ignorar: profile.ignorar ?? [],
           frequencia: profile.frequencia ?? '',
+          estilo_leitura: profile.estilo_leitura ?? undefined,
           horario: profile.horario ?? '8h',
           delivery_email: profile.delivery_email ?? undefined,
           idioma: profile.idioma ?? 'pt',

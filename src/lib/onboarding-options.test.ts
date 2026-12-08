@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeFrequencia, normalizeContexto, ignorarPresetChips, ignorarPresetSlug, hasIgnorarPreset } from './onboarding-options';
+import { normalizeFrequencia, normalizeContexto, ignorarPresetChips, ignorarPresetSlug, hasIgnorarPreset, normalizeEstilo, isEstiloSlug, estiloOptions } from './onboarding-options';
 
 describe('normalizeFrequencia', () => {
   it('aceita os slugs canônicos', () => {
@@ -59,5 +59,33 @@ describe('ignorar — opções prontas', () => {
     expect(hasIgnorarPreset(['BBB', 'International news'], 'international')).toBe(true);
     expect(hasIgnorarPreset(['BBB'], 'international')).toBe(false);
     expect(hasIgnorarPreset(undefined, 'international')).toBe(false);
+  });
+});
+
+describe('estilo de leitura (completo × resumo)', () => {
+  it('padrão é completo: null, vazio e valor desconhecido viram completo', () => {
+    expect(normalizeEstilo(null)).toBe('completo');
+    expect(normalizeEstilo(undefined)).toBe('completo');
+    expect(normalizeEstilo('')).toBe('completo');
+    expect(normalizeEstilo('qualquer')).toBe('completo');
+  });
+  it('reconhece o slug e o rótulo em qualquer idioma', () => {
+    expect(normalizeEstilo('resumo')).toBe('resumo');
+    expect(normalizeEstilo('Só o resumo')).toBe('resumo');
+    expect(normalizeEstilo('Just the summary')).toBe('resumo');
+    expect(normalizeEstilo('Noticia completa')).toBe('completo');
+  });
+  it('validação das actions aceita só slug', () => {
+    expect(isEstiloSlug('completo')).toBe(true);
+    expect(isEstiloSlug('resumo')).toBe(true);
+    expect(isEstiloSlug('Só o resumo')).toBe(false);
+    expect(isEstiloSlug(undefined)).toBe(false);
+  });
+  it('opções com valor = slug e rótulo traduzido nos 3 idiomas', () => {
+    for (const loc of ['pt', 'en', 'es'] as const) {
+      const opts = estiloOptions(loc);
+      expect(opts.map((o) => o.value)).toEqual(['completo', 'resumo']);
+      expect(opts.every((o) => o.label.length > 0)).toBe(true);
+    }
   });
 });

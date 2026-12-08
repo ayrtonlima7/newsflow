@@ -7,7 +7,7 @@ import { googleNewsSearchMany } from './search-rss';
 import { serperSearchMany } from './search-serper';
 import { renderEmailHtml } from './email-template';
 import type { Profile, Briefing, BriefingItem, EmailOutput } from './types';
-import { frequenciaParaJanela } from './types';
+import { janelaParaPerfil } from './types';
 import { normalizeLocale, type Locale } from './i18n';
 import { hasIgnorarPreset, ignorarPresetSlug } from './onboarding-options';
 
@@ -247,7 +247,8 @@ export async function generateBriefing(
   profile: Profile,
   opts: { excludeUrls?: Set<string>; excludeTitles?: string[] } = {},
 ): Promise<{ briefing: Briefing; meta: PipelineMeta }> {
-  const janela = frequenciaParaJanela(profile.frequencia);
+  // Frequência + estilo de leitura (resumo = zero destaques).
+  const janela = janelaParaPerfil(profile);
   const locale = normalizeLocale(profile.idioma);
   const t0 = Date.now();
   const since = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
@@ -483,7 +484,8 @@ export async function generateBriefing(
     // Estrutura (fase 1): valida destaque × rápida. Destaque só com texto REAL
     // da matéria e dentro do frescor (canBeDestaque) — senão é rebaixado pra
     // rápida. Também limpa URL/markdown de todos os campos de texto.
-    const item = normalizeItemStructure(raw, canBeDestaque(src, janela.cutoffISO));
+    // Modo resumo (destaquesMax 0): nada pode ser destaque, nem se a IA tentar.
+    const item = normalizeItemStructure(raw, janela.destaquesMax > 0 && canBeDestaque(src, janela.cutoffISO));
     if (raw.formato === 'destaque' && item.formato !== 'destaque') destaquesRebaixados++;
     if (!item.corpo) {
       emptyDropped++;

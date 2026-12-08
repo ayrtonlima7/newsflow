@@ -50,7 +50,7 @@ export interface EventPayloads {
     position: number; // 1-based, entre as perguntas VISÍVEIS
     total_visible: number;
   };
-  onboarding_completed: { frequencia: string; n_topicos: number };
+  onboarding_completed: { frequencia: string; estilo_leitura: string; n_topicos: number };
   paywall_view: { gate_state: string };
   checkout_started: { plan: 'mensal' | 'anual' };
   subscribed: { plan: 'mensal' | 'anual' | null };

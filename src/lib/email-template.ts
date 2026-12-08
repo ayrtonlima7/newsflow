@@ -326,7 +326,7 @@ export function renderEmailHtml(
   const rapidasHtml = rapidas.length
     ? `
       <div class="nf-divider" style="margin:0 0 32px 0;padding:0 0 24px 0;border-bottom:1px solid ${c.divider};">
-        <p ${label('nf-accent')}>${t.quickHits}</p>
+        ${blocos.length ? `<p ${label('nf-accent')}>${t.quickHits}</p>` : '' /* edição só de rápidas (modo resumo): sem rótulo solto no topo */}
         ${rapidas
           .map(
             ({ item }) => `

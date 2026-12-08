@@ -9,6 +9,7 @@ import { normalizeTopics } from '@/src/lib/topic-normalization';
 import { deriveDomains } from '@/src/lib/domain-derivation';
 import { runDeliveryPipeline } from '@/src/lib/delivery';
 import type { Profile } from '@/src/lib/types';
+import { isEstiloSlug } from '@/src/lib/onboarding-options';
 
 const DELIVERY_CODE_TTL_MIN = 15;
 const DELIVERY_CODE_MAX_ATTEMPTS = 5;
@@ -23,6 +24,8 @@ export interface ProfileUpdateInput {
   referencias: string[];
   ignorar: string[];
   frequencia: string;
+  /** 'completo' | 'resumo' (slug). */
+  estilo_leitura: string;
   horario: string;
 }
 
@@ -56,6 +59,9 @@ export async function updateProfile(
   if (!input.horario?.trim()) {
     return { ok: false, error: 'escolha um horário' };
   }
+  if (!isEstiloSlug(input.estilo_leitura)) {
+    return { ok: false, error: 'escolha como prefere ler' };
+  }
 
   // Salva as preferências PRIMEIRO (durável), deriva depois — mesma razão do
   // onboarding: as 2 chamadas de LLM podem estourar o timeout e, se rodassem
@@ -81,6 +87,18 @@ export async function updateProfile(
     return { ok: false, error: error.message };
   }
 
+  // --- Estilo de leitura (fase 2): update SEPARADO e tolerante a falha. ---
+  // Se o código subir antes da migration 0017, a coluna não existe: um upsert
+  // com ela falharia e travaria a edição inteira. Assim, no pior caso, só a
+  // escolha "resumo" deixa de ser salva (o padrão segue 'completo').
+  {
+    const { error: estiloErr } = await supabase
+      .from('profiles')
+      .update({ estilo_leitura: input.estilo_leitura })
+      .eq('user_id', user.id);
+    if (estiloErr) console.warn('[updateProfile] estilo_leitura não gravado (migration 0017 aplicada?):', estiloErr.message);
+  }
+
   // Deriva os campos de busca depois (best-effort). Falha aqui não desfaz a
   // edição já salva; `npm run rederive-domains` cobre o backfill.
   try {
@@ -101,6 +119,7 @@ export async function updateProfile(
         referencias: input.referencias,
         ignorar: input.ignorar,
         frequencia: input.frequencia,
+        estilo_leitura: input.estilo_leitura,
         horario: input.horario,
       }),
     ]);
@@ -182,6 +201,7 @@ export async function sendSampleNow(): Promise<SampleResult> {
     referencias: profileRow.referencias ?? [],
     ignorar: profileRow.ignorar ?? [],
     frequencia: profileRow.frequencia ?? '',
+    estilo_leitura: profileRow.estilo_leitura ?? undefined,
     horario: profileRow.horario ?? '8h',
     delivery_email: profileRow.delivery_email ?? undefined,
     idioma: profileRow.idioma ?? 'pt',

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { frequenciaParaJanela } from './types';
+import { frequenciaParaJanela, janelaParaPerfil } from './types';
 
 // GRACE_DIAS aplicada em frequenciaParaJanela (janela = base + folga).
 const GRACE = 3;
@@ -46,5 +46,22 @@ describe('frequenciaParaJanela', () => {
     const j = frequenciaParaJanela('every3days');
     const expected = new Date(Date.now() - j.janelaDias * 86400000).toISOString().split('T')[0];
     expect(j.cutoffISO).toBe(expected);
+  });
+});
+
+describe('janelaParaPerfil — estilo de leitura', () => {
+  it('completo (ou ausente) mantém os destaques da frequência', () => {
+    for (const f of ['daily', 'every3days', 'weekly']) {
+      const base = frequenciaParaJanela(f).destaquesMax;
+      expect(base).toBeGreaterThan(0);
+      expect(janelaParaPerfil({ frequencia: f }).destaquesMax).toBe(base);
+      expect(janelaParaPerfil({ frequencia: f, estilo_leitura: 'completo' }).destaquesMax).toBe(base);
+    }
+  });
+  it('resumo zera os destaques e não mexe no resto da janela', () => {
+    const base = frequenciaParaJanela('weekly');
+    const resumo = janelaParaPerfil({ frequencia: 'weekly', estilo_leitura: 'resumo' });
+    expect(resumo.destaquesMax).toBe(0);
+    expect({ ...resumo, destaquesMax: base.destaquesMax }).toEqual(base);
   });
 });

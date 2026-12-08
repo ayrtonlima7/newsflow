@@ -1,5 +1,5 @@
 import type { Locale } from './i18n';
-import { contextoLabel, normalizeFrequencia } from './onboarding-options';
+import { contextoLabel, normalizeEstilo, normalizeFrequencia } from './onboarding-options';
 
 export interface Profile {
   /** Como o usuário quer ser chamado nos emails. */
@@ -36,6 +36,11 @@ export interface Profile {
   /** Horário escolhido pelo usuário (hora cheia, ex: "21:00"). Respeitado no
    *  onboarding e usado pelo cron (isDue, tolerância ±1h). Fallback "8h". */
   horario: string;
+
+  /** Estilo de leitura: 'completo' (destaques contados por inteiro + rápidas,
+   *  padrão) ou 'resumo' (toda a edição em resumos curtos). Slug — ver
+   *  normalizeEstilo(). Ausente = 'completo'. */
+  estilo_leitura?: string;
 
   /** Email pra onde a curadoria é enviada. Se vazio/ausente, usa o email da conta
    *  (auth). NÃO vai pro prompt da IA — é só destino de entrega. */
@@ -200,6 +205,18 @@ export function frequenciaParaJanela(frequencia: string): JanelaFrescor {
     itemsMax,
     destaquesMax,
   };
+}
+
+/**
+ * Janela da edição pra ESTE perfil: a da frequência + o estilo de leitura.
+ * Resumo = zero destaques — a regra mora aqui (e não só no prompt) pra não
+ * depender da IA obedecer: o pipeline corta destaques com `capDestaques` e o
+ * prompt, vendo `destaquesMax === 0`, nem pede a estrutura de destaque.
+ * Use SEMPRE esta (não `frequenciaParaJanela` direto) no prompt e no pipeline.
+ */
+export function janelaParaPerfil(profile: Pick<Profile, 'frequencia' | 'estilo_leitura'>): JanelaFrescor {
+  const janela = frequenciaParaJanela(profile.frequencia);
+  return normalizeEstilo(profile.estilo_leitura) === 'resumo' ? { ...janela, destaquesMax: 0 } : janela;
 }
 
 /**

@@ -21,6 +21,7 @@ type Answers = {
   referencias: string[];
   ignorar: string[];
   frequencia: string;
+  estilo_leitura: string;
   horario: string;
 };
 
@@ -34,6 +35,9 @@ const empty: Answers = {
   referencias: [],
   ignorar: [],
   frequencia: '',
+  // Pré-selecionado no padrão do produto: quem não liga pra isso só avança
+  // (a pergunta custa um clique no funil, não uma decisão).
+  estilo_leitura: 'completo',
   horario: '',
 };
 
@@ -196,6 +200,7 @@ export function OnboardingWizard({ userEmail }: { userEmail: string }) {
       referencias: answers.referencias,
       ignorar: answers.ignorar,
       frequencia: answers.frequencia,
+      estilo_leitura: answers.estilo_leitura || 'completo',
       horario: answers.horario || '8h',
     };
     return <ConfirmCard profile={profile} onEdit={jumpToStart} />;

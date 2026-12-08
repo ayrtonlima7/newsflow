@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSearchQueries, withNewsIntent, canBeDestaque } from './curate';
+import { buildSearchQueries, withNewsIntent, canBeDestaque, buildCurateFromResultsPrompt } from './curate';
 import type { Profile } from '../lib/types';
 
 function makeProfile(overrides: Partial<Profile> = {}): Profile {
@@ -97,5 +97,26 @@ describe('canBeDestaque', () => {
     expect(canBeDestaque({ rawContent: 'texto', publishedDate: '2026-12-06' }, '2026-12-07')).toBe(false);
     expect(canBeDestaque({ rawContent: 'texto', publishedDate: '2026-12-07' }, '2026-12-07')).toBe(true);
     expect(canBeDestaque({ rawContent: 'texto' }, '2026-12-07')).toBe(true);
+  });
+});
+
+describe('buildCurateFromResultsPrompt — estilo de leitura', () => {
+  const results = [
+    { title: 'A', url: 'https://ex.com/a', content: 'trecho', rawContent: 'texto real', publishedDate: '2099-01-01' },
+  ];
+  it('completo: pede a estrutura de destaques e marca os elegíveis', () => {
+    const { user } = buildCurateFromResultsPrompt(makeProfile({ topicos: ['x'] }), results as never, 'pt');
+    expect(user).toContain('ESTRUTURA DA EDIÇÃO');
+    expect(user).toContain('✅ PODE SER DESTAQUE');
+    expect(user).toContain('"formato": "destaque"');
+    expect(user).not.toContain('MODO RESUMO');
+  });
+  it('resumo: só rápidas, sem marca de destaque nem exemplo de destaque', () => {
+    const { user } = buildCurateFromResultsPrompt(makeProfile({ topicos: ['x'], estilo_leitura: 'resumo' }), results as never, 'pt');
+    expect(user).toContain('MODO RESUMO');
+    expect(user).not.toContain('ESTRUTURA DA EDIÇÃO');
+    expect(user).not.toContain('PODE SER DESTAQUE');
+    expect(user).not.toContain('"formato": "destaque"');
+    expect(user).not.toContain('NÃO É RESUMO');
   });
 });

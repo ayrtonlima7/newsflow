@@ -1,5 +1,5 @@
 import type { Profile } from '../lib/types';
-import { frequenciaParaJanela, profileForPrompt } from '../lib/types';
+import { janelaParaPerfil, profileForPrompt } from '../lib/types';
 import type { SearchResult } from '../lib/search';
 import { LANGUAGE_NAME, type Locale } from '../lib/i18n';
 
@@ -61,7 +61,10 @@ export function buildCurateFromResultsPrompt(
   locale: Locale = 'pt',
   excludeTitles: string[] = [],
 ): { system: string; user: string } {
-  const janela = frequenciaParaJanela(profile.frequencia);
+  const janela = janelaParaPerfil(profile);
+  // Leitor escolheu RESUMO no onboarding/configurações → a edição inteira é de
+  // rápidas um pouco mais longas, sem destaques (o pipeline também força isso).
+  const resumo = janela.destaquesMax === 0;
   const p = profileForPrompt(profile, locale);
 
   const system = SYSTEM_BY_LOCALE[locale];
@@ -77,7 +80,7 @@ export function buildCurateFromResultsPrompt(
       const date = r.publishedDate ? ` | publicado: ${r.publishedDate}` : '';
       const src = r.sourceName ? `\n    Fonte: ${r.sourceName}` : '';
       const full = r.rawContent ? `\n    Conteúdo: ${r.rawContent.slice(0, RAW_CHARS)}` : '';
-      const elegivel = canBeDestaque(r, janela.cutoffISO) ? '\n    ✅ PODE SER DESTAQUE' : '';
+      const elegivel = !resumo && canBeDestaque(r, janela.cutoffISO) ? '\n    ✅ PODE SER DESTAQUE' : '';
       return `[${i + 1}] ${r.title}
     URL: ${r.url}${date}${src}${elegivel}
     Trecho: ${r.content.slice(0, 500)}${full}`;
@@ -103,7 +106,7 @@ RESULTADOS DE BUSCA DISPONÍVEIS (${results.length} itens):
 ${resultsList}
 ${jaEnviadosBloco}
 INSTRUÇÕES:
-- ⚠️ IDIOMA DE SAÍDA: escreva TODO o conteúdo visível (assunto, intro, titulo, secao, subtitulo, paragrafos, topicos, fechamento, corpo) em ${LANGUAGE_NAME[locale]}. Os resultados de busca podem estar em qualquer idioma — traduza/reescreva o que for usar para ${LANGUAGE_NAME[locale]}. NÃO misture idiomas.
+- ⚠️ IDIOMA DE SAÍDA: escreva TODO o conteúdo visível (${resumo ? 'assunto, intro, titulo, corpo' : 'assunto, intro, titulo, secao, subtitulo, paragrafos, topicos, fechamento, corpo'}) em ${LANGUAGE_NAME[locale]}. Os resultados de busca podem estar em qualquer idioma — traduza/reescreva o que for usar para ${LANGUAGE_NAME[locale]}. NÃO misture idiomas.
 - SELECIONE entre ${janela.itemsMin} e ${janela.itemsMax} resultados — os mais relevantes pro perfil e mais frescos.
 - ⏱️ RECÊNCIA: entre itens igualmente relevantes, SEMPRE prefira o mais recente. Notícia de hoje/ontem ganha de notícia de 3 dias atrás. Só inclua algo com 2+ dias se não houver opção mais fresca e relevante.
 - Use "objetivo" e "contexto" pra calibrar recorte e profundidade. Priorize "topicos" e "referencias".
@@ -125,8 +128,8 @@ INSTRUÇÕES:
   * fonte: nome do veículo — use a "Fonte" fornecida quando houver; senão extraia do domínio da URL.
   * data_publicacao: copie EXATAMENTE a data "publicado" do resultado escolhido. Se o resultado não tiver data, tente inferir do título/trecho. Se não conseguir inferir com segurança, escreva null — NÃO invente data.
   * relevancia: "Alta" ou "Média" para itens sobre os "topicos"; "Baixa" SOMENTE para itens de preenchimento por área (ver regra de PREENCHIMENTO acima).
-  * formato: "destaque" ou "rapida" (ver ESTRUTURA DA EDIÇÃO abaixo).
-- 🗞️ ESTRUTURA DA EDIÇÃO — duas camadas, como uma boa newsletter:
+  * formato: ${resumo ? '"rapida" (SEMPRE — ver MODO RESUMO abaixo).' : '"destaque" ou "rapida" (ver ESTRUTURA DA EDIÇÃO abaixo).'}
+${resumo ? ESTRUTURA_RESUMO : `- 🗞️ ESTRUTURA DA EDIÇÃO — duas camadas, como uma boa newsletter:
   1. DESTAQUES (no máximo ${janela.destaquesMax}): as notícias mais importantes da edição, contadas POR COMPLETO. ⚠️ SÓ pode ser destaque um resultado marcado com "✅ PODE SER DESTAQUE" (tem o texto real da matéria E está dentro da janela de frescor) — sem texto real esticar um trecho é inventar, e matéria fora da janela é descartada depois. Se houver poucos marcados relevantes, faça menos destaques. Campos do destaque:
      * secao: rótulo curto do assunto, 1-2 palavras (ex: "Agentes", "Segurança", "Mercado", "Futebol").
      * subtitulo: UMA frase que já entrega a notícia — o quê aconteceu + o fato/número principal. Não é chamada, é a notícia em uma linha.
@@ -135,9 +138,11 @@ INSTRUÇÕES:
      * fechamento: 1-2 frases com a implicação prática — o "e daí?" pra quem acompanha o assunto. ⚠️ SÓ implicação que a própria matéria afirma ou que decorre DIRETO dos fatos (ex: prazo que o leitor precisa cumprir, o que muda pra quem usa o produto). PROIBIDO opinião, previsão de mercado ou juízo seu ("define o ritmo", "os concorrentes vão ter que correr", "é um marco"). Se a matéria não sustenta uma implicação concreta, deixe "" (o bloco não aparece). Não cite a profissão do leitor.
      * corpo: "" (o sistema monta a partir das partes).
   2. RÁPIDAS (todos os demais itens): notícias relevantes contadas em 1-2 frases CURTAS (no máximo ~250 caracteres) no campo "corpo". A frase ENTREGA o fato principal (quem fez o quê, com o número que importa) — não é chamada pra clicar. secao/subtitulo/paragrafos/topicos/fechamento ficam de fora.
-  Escolha como destaque o que tem mais peso pro leitor E mais substância no "Conteúdo"; use rápidas pra completar a edição com o que vale saber mas cabe numa linha.
-- ✍️ REGRAS DE TEXTO (valem pra TODOS os campos de texto: subtitulo, paragrafos, topicos, fechamento e corpo):
-  * NÃO É RESUMO: o leitor deve entender a história INTEIRA sem abrir o link. ENTREGUE a informação, não a anuncie. Esgote os fatos concretos do "Conteúdo"/"Trecho": números, nomes, datas, valores, o QUE aconteceu, o CONTEXTO, os DETALHES e as IMPLICAÇÕES.
+  Escolha como destaque o que tem mais peso pro leitor E mais substância no "Conteúdo"; use rápidas pra completar a edição com o que vale saber mas cabe numa linha.`}
+- ✍️ REGRAS DE TEXTO (valem pra TODOS os campos de texto${resumo ? '' : ': subtitulo, paragrafos, topicos, fechamento e corpo'}):
+  * ${resumo
+    ? 'RESUMO QUE ENTREGA: curto, mas o leitor sai sabendo O QUE aconteceu, com o número/nome que importa. ENTREGUE a informação, não a anuncie.'
+    : 'NÃO É RESUMO: o leitor deve entender a história INTEIRA sem abrir o link. ENTREGUE a informação, não a anuncie. Esgote os fatos concretos do "Conteúdo"/"Trecho": números, nomes, datas, valores, o QUE aconteceu, o CONTEXTO, os DETALHES e as IMPLICAÇÕES.'}
   * REESCREVA com a sua voz — nunca copie frases ou parágrafos da matéria (é texto de terceiros). Os FATOS ficam; a redação é sua.
   * ⚠️ ANTI-INVENÇÃO (regra dura, acima de tudo): você SÓ pode afirmar o que está no "Conteúdo"/"Trecho". É PROIBIDO inventar números, valores, idades, datas, placares, nomes, citações ou qualquer detalhe pra "encher" o tamanho. Os tamanhos-alvo são TETO, não obrigação: se a fonte for mais rasa, escreva menos. Fato inventado é o pior erro possível neste produto.
   * ⚠️ PROIBIDO referenciar a matéria ou o ato de ler — nada de "a matéria traz", "veja na matéria", "o artigo explica", "confira no link", "fique ligado", "saiba mais".
@@ -151,7 +156,7 @@ RESPONDA APENAS COM UM JSON VÁLIDO, sem markdown, sem texto antes ou depois:
   "data_referencia": "${janela.todayISO}",
   "assunto": "",
   "intro": "",
-  "itens": [
+  "itens": [${resumo ? '' : `
     {
       "id": 0,
       "formato": "destaque",
@@ -165,7 +170,7 @@ RESPONDA APENAS COM UM JSON VÁLIDO, sem markdown, sem texto antes ou depois:
       "topicos": [{ "rotulo": "", "texto": "" }],
       "fechamento": "",
       "corpo": ""
-    },
+    },`}
     {
       "id": 0,
       "formato": "rapida",
@@ -178,10 +183,16 @@ RESPONDA APENAS COM UM JSON VÁLIDO, sem markdown, sem texto antes ou depois:
   ]
 }
 
-Ordem no array: primeiro os destaques (do mais importante pro menos), depois as rápidas.`;
+${resumo ? 'Ordem no array: do mais importante pro menos.' : 'Ordem no array: primeiro os destaques (do mais importante pro menos), depois as rápidas.'}`;
 
   return { system, user };
 }
+
+/** Bloco de estrutura do MODO RESUMO (o leitor escolheu resumos no perfil):
+ *  só rápidas, um pouco mais longas que as do modo completo — são o conteúdo
+ *  inteiro da edição, não o complemento. */
+const ESTRUTURA_RESUMO = `- 📝 MODO RESUMO — o leitor ESCOLHEU receber resumos. TODOS os itens têm "formato": "rapida" (NÃO existe destaque nesta edição; NÃO preencha secao/subtitulo/paragrafos/topicos/fechamento).
+  * corpo: 2-3 frases (no máximo ~500 caracteres) que ENTREGAM a notícia: o fato principal (quem fez o quê, com o número/nome que importa) + o detalhe ou consequência mais relevante. Não é chamada pra clicar.`;
 
 /** Um resultado pode virar DESTAQUE (notícia completa)? Precisa do texto real
  *  da matéria (sem ele, esticar o trecho = inventar) e estar dentro do corte de

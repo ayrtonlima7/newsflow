@@ -21,6 +21,7 @@ import type { Locale } from './i18n';
 
 export type ContextoSlug = 'profession' | 'study' | 'hobby' | 'curiosity';
 export type FrequenciaSlug = 'daily' | 'every3days' | 'weekly';
+export type EstiloSlug = 'completo' | 'resumo';
 
 export const CONTEXTO_SLUGS: readonly ContextoSlug[] = ['profession', 'study', 'hobby', 'curiosity'];
 export const FREQUENCIA_SLUGS: readonly FrequenciaSlug[] = ['daily', 'every3days', 'weekly'];
@@ -133,4 +134,47 @@ export function ignorarPresetSlug(value: string | null | undefined): IgnorarPres
 /** O usuário marcou essa opção pronta (em qualquer idioma)? */
 export function hasIgnorarPreset(values: string[] | null | undefined, slug: IgnorarPresetSlug): boolean {
   return (values ?? []).some((v) => ignorarPresetSlug(v) === slug);
+}
+
+// --- estilo de leitura: notícia completa ou resumo (fase 2) ----------------
+
+export const ESTILO_SLUGS: readonly EstiloSlug[] = ['completo', 'resumo'];
+
+const ESTILO_LABEL: Record<EstiloSlug, Record<Locale, string>> = {
+  completo: {
+    pt: 'Notícia completa',
+    en: 'Full story',
+    es: 'Noticia completa',
+  },
+  resumo: {
+    pt: 'Só o resumo',
+    en: 'Just the summary',
+    es: 'Solo el resumen',
+  },
+};
+
+/** Normaliza o estilo de leitura → slug. Null/desconhecido = 'completo' (o
+ *  padrão do produto: resumo só quando a pessoa escolhe). */
+export function normalizeEstilo(value: string | null | undefined): EstiloSlug {
+  const v = (value ?? '').trim().toLowerCase();
+  if ((ESTILO_SLUGS as readonly string[]).includes(v)) return v as EstiloSlug;
+  for (const slug of ESTILO_SLUGS) {
+    for (const loc of ['pt', 'en', 'es'] as Locale[]) {
+      if (ESTILO_LABEL[slug][loc].toLowerCase() === v) return slug;
+    }
+  }
+  return 'completo';
+}
+
+/** O valor é um slug conhecido? (validação das server actions). */
+export function isEstiloSlug(value: unknown): value is EstiloSlug {
+  return typeof value === 'string' && (ESTILO_SLUGS as readonly string[]).includes(value);
+}
+
+export function estiloLabel(value: string | null | undefined, locale: Locale): string {
+  return ESTILO_LABEL[normalizeEstilo(value)][locale];
+}
+
+export function estiloOptions(locale: Locale): { value: string; label: string }[] {
+  return ESTILO_SLUGS.map((s) => ({ value: s, label: ESTILO_LABEL[s][locale] }));
 }

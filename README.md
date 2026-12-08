@@ -4,8 +4,12 @@ Curadoria de conteúdo personalizada por IA, entregue por email. O usuário defi
 seus interesses num onboarding, e recebe — na frequência e horário que escolher —
 um email com os conteúdos mais relevantes e frescos sobre o que importa pra ele.
 
-A voz do produto é de um "amigo investido": resumos densos e autocontidos (não
-teasers), escritos como alguém que leu tudo e está te repassando o que importa.
+Por padrão a edição traz as principais notícias **contadas por inteiro** (destaques,
+sem precisar abrir o link) e o resto em notas rápidas. Quem prefere pode escolher
+**só o resumo** no onboarding ou nas configurações.
+
+A voz do produto é de um "amigo investido": texto denso e autocontido (não
+teasers), escrito como alguém que leu tudo e está te repassando o que importa.
 
 ---
 

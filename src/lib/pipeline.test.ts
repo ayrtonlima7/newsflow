@@ -373,6 +373,15 @@ describe('estrutura da edição (destaques + rápidas)', () => {
     expect(out[2].corpo).toBe('c sub');
   });
 
+  it('modo resumo (teto 0): todo destaque que a IA mandar vira rápida', () => {
+    const d = (t: string) => baseItem({ titulo: t, formato: 'destaque', subtitulo: `${t} sub`, paragrafos: ['p'] });
+    const out = capDestaques([d('a'), d('b')], 0);
+    expect(out.map((i) => i.formato)).toEqual(['rapida', 'rapida']);
+    expect(out.every((i) => i.corpo)).toBe(true);
+    // e o pipeline passa hasFullText=false no resumo: destaque já nasce rápida
+    expect(normalizeItemStructure(d('c'), false).formato).toBe('rapida');
+  });
+
   it('orderForEdition põe destaques no topo, estável', () => {
     const r = (t: string) => baseItem({ titulo: t, formato: 'rapida', corpo: t });
     const d = (t: string) => baseItem({ titulo: t, formato: 'destaque', paragrafos: ['p'] });

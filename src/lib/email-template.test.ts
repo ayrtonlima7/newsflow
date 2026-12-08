@@ -150,6 +150,23 @@ describe('renderEmailHtml — destaques + rápidas (fase 1)', () => {
   });
 });
 
+describe('edição só de rápidas (modo resumo)', () => {
+  it('não mostra o rótulo "Rápidas" solto quando não há destaque', () => {
+    const rapida = { titulo: 'R', fonte: 'F', url: 'https://ex.com/r', data_publicacao: '', relevancia: 'Alta' as const, corpo: 'Rap', formato: 'rapida' as const };
+    const so = renderEmailHtml({ data_referencia: '2026-12-08', assunto: 'A', intro: 'Oi', itens: [rapida] }, 'pt');
+    expect(so).not.toMatch(/>R[áa]pidas</i);
+    expect(so).toContain('>Rap<');
+    const misto = renderEmailHtml(
+      {
+        data_referencia: '2026-12-08', assunto: 'A', intro: 'Oi',
+        itens: [{ ...rapida, titulo: 'D', formato: 'destaque', paragrafos: ['p'] }, rapida],
+      },
+      'pt',
+    );
+    expect(misto).toMatch(/>R[áa]pidas</i);
+  });
+});
+
 describe('cores, modo escuro e fonte', () => {
   const base: Briefing = { data_referencia: '2026-12-08', assunto: 'A', intro: 'Oi', itens: [] };
 

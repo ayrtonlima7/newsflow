@@ -12,6 +12,7 @@ import {
   SUGGESTIONS_DAILY_LIMIT,
 } from '@/src/lib/suggestion-quota';
 import { isFreeMode } from '@/src/lib/subscription';
+import { normalizeEstilo } from '@/src/lib/onboarding-options';
 import type { Profile } from '@/src/lib/types';
 
 export interface TopicSuggestionsContext {
@@ -246,6 +247,18 @@ export async function saveProfile(profile: Profile): Promise<{ ok: boolean; erro
   if (error) {
     console.error('[saveProfile] erro:', error);
     return { ok: false, error: error.message };
+  }
+
+  // --- Estilo de leitura (fase 2): update SEPARADO e tolerante a falha. ---
+  // Se o código subir antes da migration 0017, a coluna não existe: um upsert
+  // com ela falharia e travaria o onboarding inteiro. Assim, no pior caso, só a
+  // escolha "resumo" deixa de ser salva (o padrão segue 'completo').
+  {
+    const { error: estiloErr } = await supabase
+      .from('profiles')
+      .update({ estilo_leitura: normalizeEstilo(profile.estilo_leitura) })
+      .eq('user_id', user.id);
+    if (estiloErr) console.warn('[saveProfile] estilo_leitura não gravado (migration 0017 aplicada?):', estiloErr.message);
   }
 
   // --- Passo 2: deriva os campos de busca e atualiza (best-effort). ---

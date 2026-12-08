@@ -32,7 +32,7 @@ Topo → fundo. Cada evento vive em `src/lib/analytics/events.ts` (fonte da verd
 | `signup_started` `{method}` | clique em Entrar (Google/email) | `app/login/login-form.tsx` |
 | `onboarding_started` | abriu o wizard | `app/onboarding/wizard.tsx` |
 | `onboarding_step` `{question_id, position, total_visible}` | chegou em **cada** pergunta | `app/onboarding/wizard.tsx` |
-| `onboarding_completed` `{frequencia, n_topicos}` | confirmou/salvou o perfil | `app/onboarding/confirm-card.tsx` |
+| `onboarding_completed` `{frequencia, estilo_leitura, n_topicos}` | confirmou/salvou o perfil (`estilo_leitura` = `completo`/`resumo`) | `app/onboarding/confirm-card.tsx` |
 | `paywall_view` `{gate_state}` | viu os planos | `app/settings/subscription-card.tsx` |
 | `checkout_started` `{plan}` | clicou em assinar (antes do Stripe) | `app/settings/subscription-card.tsx` |
 | `subscribed` `{plan}` | assinatura criada (**server**, via webhook) | `app/api/stripe/webhook/route.ts` |

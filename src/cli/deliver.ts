@@ -72,6 +72,7 @@ async function main() {
     referencias: profileRow.referencias ?? [],
     ignorar: profileRow.ignorar ?? [],
     frequencia: profileRow.frequencia ?? '',
+    estilo_leitura: profileRow.estilo_leitura ?? undefined,
     horario: profileRow.horario ?? '8h',
     delivery_email: profileRow.delivery_email ?? undefined,
     idioma: profileRow.idioma ?? 'pt',

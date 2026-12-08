@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveProfile } from './actions';
 import { useT, useLocale } from '../_i18n/provider';
-import { contextoLabel, frequenciaLabel } from '@/src/lib/onboarding-options';
+import { contextoLabel, estiloLabel, frequenciaLabel } from '@/src/lib/onboarding-options';
 import { track } from '@/src/lib/analytics/track';
 import { ANALYTICS_EVENTS } from '@/src/lib/analytics/events';
 import type { Profile } from '@/src/lib/types';
@@ -29,6 +29,7 @@ export function ConfirmCard({
     // sucesso e não retorna).
     track(ANALYTICS_EVENTS.ONBOARDING_COMPLETED, {
       frequencia: profile.frequencia || '',
+      estilo_leitura: profile.estilo_leitura || 'completo',
       n_topicos: profile.topicos.length,
     });
     const result = await saveProfile(profile);
@@ -82,6 +83,7 @@ export function ConfirmCard({
         <Row label={t('confirm.frequency')}>
           {profile.frequencia ? frequenciaLabel(profile.frequencia, locale) : <Empty />}
         </Row>
+        <Row label={t('confirm.style')}>{estiloLabel(profile.estilo_leitura, locale)}</Row>
       </dl>
 
       {error && (

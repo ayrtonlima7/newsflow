@@ -1,6 +1,7 @@
 import type { Locale } from '@/src/lib/i18n';
 import {
   contextoOptions,
+  estiloOptions,
   frequenciaOptions,
   ignorarPresetChips,
   normalizeContexto,
@@ -17,6 +18,7 @@ export type QuestionId =
   | 'referencias'
   | 'ignorar'
   | 'frequencia'
+  | 'estilo_leitura'
   | 'horario';
 
 type BaseQuestion = {
@@ -202,6 +204,7 @@ const TXT: Record<string, { q: Tri; helper?: Tri; placeholder?: Tri; chips?: Tri
 export function getQuestions(locale: Locale): Question[] {
   const ctx = contextoOptions(locale);
   const freq = frequenciaOptions(locale);
+  const estilo = estiloOptions(locale);
   const optLabels = (opts: { value: string; label: string }[]) =>
     Object.fromEntries(opts.map((o) => [o.value, o.label]));
 
@@ -256,6 +259,19 @@ export function getQuestions(locale: Locale): Question[] {
       question: { pt: 'Com que frequência quer receber?', en: 'How often do you want to receive it?', es: '¿Con qué frecuencia quieres recibirlo?' }[locale],
       helper: { pt: 'Pode mudar depois. Mais frequente = email mais enxuto e fresco; mais espaçado = mais denso.', en: 'You can change this later. More frequent = leaner, fresher email; spaced out = denser.', es: 'Puedes cambiarlo después. Más frecuente = email más breve y fresco; más espaciado = más denso.' }[locale],
       chips: freq.map((o) => o.value), optionLabels: optLabels(freq),
+      allowFree: false, required: true,
+    },
+    {
+      // Fase 2: notícia completa é o padrão do produto; resumo só por escolha.
+      // Fica junto da frequência — as duas definem o FORMATO do email.
+      id: 'estilo_leitura', type: 'single',
+      question: { pt: 'Como você prefere ler as notícias?', en: 'How do you prefer to read the news?', es: '¿Cómo prefieres leer las noticias?' }[locale],
+      helper: {
+        pt: 'Completa: as principais contadas por inteiro, sem precisar abrir o link, mais as rápidas. Resumo: tudo em 2-3 frases por notícia. Pode mudar depois.',
+        en: 'Full: the top stories told in full, no need to open the link, plus quick hits. Summary: everything in 2-3 sentences per story. You can change it later.',
+        es: 'Completa: las principales contadas enteras, sin abrir el enlace, más las rápidas. Resumen: todo en 2-3 frases por noticia. Puedes cambiarlo después.',
+      }[locale],
+      chips: estilo.map((o) => o.value), optionLabels: optLabels(estilo),
       allowFree: false, required: true,
     },
     {

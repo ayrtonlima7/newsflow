@@ -27,9 +27,6 @@ export interface Profile {
   /** Pessoas, marcas, podcasts, canais que o usuário admira. Vai como sinal de qualidade pro curate. */
   referencias: string[];
 
-  /** Formatos de conteúdo preferidos (artigos longos, posts curtos, podcasts...). */
-  formatos: string[];
-
   /** Padrões e tópicos a ignorar/filtrar. */
   ignorar: string[];
 
@@ -189,7 +186,6 @@ export function profileForPrompt(
   objetivo: string[];
   topicos: string[];
   referencias: string[];
-  formatos: string[];
   ignorar: string[];
   frequencia: string;
 } {
@@ -210,7 +206,6 @@ export function profileForPrompt(
     objetivo: profile.objetivo ?? [],
     topicos,
     referencias: profile.referencias ?? [],
-    formatos: profile.formatos ?? [],
     ignorar: profile.ignorar ?? [],
     frequencia: profile.frequencia ?? '',
   };

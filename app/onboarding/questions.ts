@@ -2,6 +2,7 @@ import type { Locale } from '@/src/lib/i18n';
 import {
   contextoOptions,
   frequenciaOptions,
+  ignorarPresetChips,
   normalizeContexto,
 } from '@/src/lib/onboarding-options';
 
@@ -14,7 +15,6 @@ export type QuestionId =
   | 'objetivo'
   | 'topicos'
   | 'referencias'
-  | 'formatos'
   | 'ignorar'
   | 'frequencia'
   | 'horario';
@@ -147,23 +147,6 @@ const TXT: Record<string, { q: Tri; helper?: Tri; placeholder?: Tri; chips?: Tri
       es: 'Ej: Lex Fridman, Hacker News, Anthropic, Xataka...',
     },
   },
-  formatos: {
-    q: {
-      pt: 'Que formatos você mais gosta de consumir?',
-      en: 'Which formats do you enjoy most?',
-      es: '¿Qué formatos prefieres consumir?',
-    },
-    helper: {
-      pt: 'Vou priorizar esses no que te trago.',
-      en: "I'll prioritize these in what I bring you.",
-      es: 'Priorizaré estos en lo que te traiga.',
-    },
-    chips: {
-      pt: ['Artigos longos', 'Notícias rápidas', 'Posts de redes / threads', 'Vídeos / podcasts', 'Estudos / papers'],
-      en: ['Long-form articles', 'Quick news', 'Social posts / threads', 'Videos / podcasts', 'Studies / papers'],
-      es: ['Artículos largos', 'Noticias rápidas', 'Publicaciones / hilos', 'Videos / podcasts', 'Estudios / papers'],
-    },
-  },
   ignorar: {
     q: {
       pt: 'O que você NÃO quer receber?',
@@ -175,11 +158,8 @@ const TXT: Record<string, { q: Tri; helper?: Tri; placeholder?: Tri; chips?: Tri
       en: 'Annoying patterns or specific topics. The clearer, the cleaner your email.',
       es: 'Patrones molestos o temas concretos. Cuanto más claro, más limpio queda el email.',
     },
-    chips: {
-      pt: ['Conteúdo muito básico', 'Notícias internacionais', 'Tutoriais passo a passo', 'Opinião e polêmica'],
-      en: ['Overly basic content', 'International news', 'Step-by-step tutorials', 'Opinion & controversy'],
-      es: ['Contenido muy básico', 'Noticias internacionales', 'Tutoriales paso a paso', 'Opinión y polémica'],
-    },
+    // Chips vêm de onboarding-options (src/lib): o pipeline precisa reconhecer
+    // essas opções prontas pra separá-las do texto livre (filtro de termos).
   },
   topicos: {
     q: {
@@ -261,14 +241,9 @@ export function getQuestions(locale: Locale): Question[] {
       required: false,
     },
     {
-      id: 'formatos', type: 'multi',
-      question: TXT.formatos.q[locale], helper: TXT.formatos.helper![locale],
-      chips: TXT.formatos.chips![locale], allowFree: false, minSelections: 1, required: true,
-    },
-    {
       id: 'ignorar', type: 'multi',
       question: TXT.ignorar.q[locale], helper: TXT.ignorar.helper![locale],
-      chips: TXT.ignorar.chips![locale], allowFree: true, required: false,
+      chips: ignorarPresetChips(locale), allowFree: true, required: false,
     },
     {
       id: 'topicos', type: 'multi',

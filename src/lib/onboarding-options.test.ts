@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeFrequencia, normalizeContexto } from './onboarding-options';
+import { normalizeFrequencia, normalizeContexto, ignorarPresetChips, ignorarPresetSlug, hasIgnorarPreset } from './onboarding-options';
 
 describe('normalizeFrequencia', () => {
   it('aceita os slugs canônicos', () => {
@@ -35,5 +35,29 @@ describe('normalizeContexto', () => {
     expect(normalizeContexto('')).toBeNull();
     expect(normalizeContexto(null)).toBeNull();
     expect(normalizeContexto('xyz')).toBeNull();
+  });
+});
+
+describe('ignorar — opções prontas', () => {
+  it('chips saem no idioma pedido', () => {
+    expect(ignorarPresetChips('pt')).toContain('Notícias internacionais');
+    expect(ignorarPresetChips('en')).toContain('International news');
+  });
+
+  it('reconhece a opção pronta em qualquer idioma, sem diferenciar caixa/espaço', () => {
+    expect(ignorarPresetSlug('Notícias internacionais')).toBe('international');
+    expect(ignorarPresetSlug('  noticias internacionales ')).toBe('international');
+    expect(ignorarPresetSlug('Opinion & controversy')).toBe('opinion');
+  });
+
+  it('texto livre não é opção pronta', () => {
+    expect(ignorarPresetSlug('BBB')).toBeNull();
+    expect(ignorarPresetSlug('')).toBeNull();
+  });
+
+  it('hasIgnorarPreset olha a lista toda', () => {
+    expect(hasIgnorarPreset(['BBB', 'International news'], 'international')).toBe(true);
+    expect(hasIgnorarPreset(['BBB'], 'international')).toBe(false);
+    expect(hasIgnorarPreset(undefined, 'international')).toBe(false);
   });
 });

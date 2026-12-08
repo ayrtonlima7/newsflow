@@ -21,7 +21,6 @@ export interface TopicSuggestionsContext {
   descricao_livre: string;
   objetivo: string[];
   referencias: string[];
-  formatos: string[];
   ignorar: string[];
 }
 
@@ -54,9 +53,6 @@ export async function generateTopicSuggestions(
       ctx.objetivo.length ? `Objetivo: ${ctx.objetivo.join(', ')}` : null,
       ctx.referencias.length > 0
         ? `Referências que o usuário admira/segue: ${ctx.referencias.join(', ')}`
-        : null,
-      ctx.formatos.length > 0
-        ? `Formatos preferidos de consumo: ${ctx.formatos.join(', ')}`
         : null,
       ctx.ignorar.length > 0 ? `Quer EVITAR: ${ctx.ignorar.join(', ')}` : null,
     ]
@@ -215,9 +211,6 @@ export async function saveProfile(profile: Profile): Promise<{ ok: boolean; erro
   if (!Array.isArray(profile.topicos) || profile.topicos.length === 0) {
     return { ok: false, error: 'adicione pelo menos um tópico' };
   }
-  if (!Array.isArray(profile.formatos) || profile.formatos.length === 0) {
-    return { ok: false, error: 'escolha pelo menos um formato' };
-  }
 
   // --- Passo 1: SALVA o perfil PRIMEIRO, sem os campos derivados. ---
   // Antes as 2 chamadas de LLM (normalizeTopics + deriveDomains) rodavam ANTES do
@@ -241,7 +234,6 @@ export async function saveProfile(profile: Profile): Promise<{ ok: boolean; erro
       objetivo: profile.objetivo,
       topicos: profile.topicos,
       referencias: profile.referencias ?? [],
-      formatos: profile.formatos,
       ignorar: profile.ignorar ?? [],
       frequencia: profile.frequencia,
       horario: profile.horario || '8h',

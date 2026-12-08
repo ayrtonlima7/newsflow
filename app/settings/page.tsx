@@ -72,7 +72,6 @@ export default async function SettingsPage({
     objetivo: profile.objetivo ?? [],
     topicos: profile.topicos ?? [],
     referencias: profile.referencias ?? [],
-    formatos: profile.formatos ?? [],
     ignorar: profile.ignorar ?? [],
     frequencia: profile.frequencia ?? '',
     horario: profile.horario ?? '08:00',

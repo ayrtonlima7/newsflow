@@ -85,7 +85,6 @@ async function main() {
       topicos_busca: row.topicos_busca ?? undefined,
       dominios_busca: row.dominios_busca ?? undefined,
       referencias: row.referencias ?? [],
-      formatos: row.formatos ?? [],
       ignorar: row.ignorar ?? [],
       frequencia: row.frequencia ?? '',
       horario: row.horario ?? '8h',

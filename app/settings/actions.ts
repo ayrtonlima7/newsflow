@@ -21,7 +21,6 @@ export interface ProfileUpdateInput {
   objetivo: string[];
   topicos: string[];
   referencias: string[];
-  formatos: string[];
   ignorar: string[];
   frequencia: string;
   horario: string;
@@ -51,9 +50,6 @@ export async function updateProfile(
   if (!Array.isArray(input.topicos) || input.topicos.length === 0) {
     return { ok: false, error: 'adicione pelo menos um tópico' };
   }
-  if (!Array.isArray(input.formatos) || input.formatos.length === 0) {
-    return { ok: false, error: 'escolha pelo menos um formato' };
-  }
   if (!input.frequencia?.trim()) {
     return { ok: false, error: 'escolha uma frequência' };
   }
@@ -74,7 +70,6 @@ export async function updateProfile(
       objetivo: input.objetivo,
       topicos: input.topicos,
       referencias: input.referencias ?? [],
-      formatos: input.formatos,
       ignorar: input.ignorar ?? [],
       frequencia: input.frequencia,
       horario: input.horario.trim(),
@@ -104,7 +99,6 @@ export async function updateProfile(
         objetivo: input.objetivo,
         topicos: input.topicos,
         referencias: input.referencias,
-        formatos: input.formatos,
         ignorar: input.ignorar,
         frequencia: input.frequencia,
         horario: input.horario,
@@ -186,7 +180,6 @@ export async function sendSampleNow(): Promise<SampleResult> {
     topicos_busca: profileRow.topicos_busca ?? undefined,
     dominios_busca: profileRow.dominios_busca ?? undefined,
     referencias: profileRow.referencias ?? [],
-    formatos: profileRow.formatos ?? [],
     ignorar: profileRow.ignorar ?? [],
     frequencia: profileRow.frequencia ?? '',
     horario: profileRow.horario ?? '8h',

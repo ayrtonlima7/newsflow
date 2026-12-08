@@ -10,8 +10,13 @@ import type { Locale } from './i18n';
  * quanto os rótulos PT legados (linhas de beta antes do backfill) — então nada
  * quebra durante a transição.
  *
- * Os demais campos (tema, objetivo, formatos, ignorar) NÃO precisam disso: são
- * texto livre que só a IA lê (valor = rótulo traduzido, sem slug).
+ * Os demais campos (tema, objetivo, ignorar) NÃO precisam disso: são texto
+ * livre que a IA lê (valor = rótulo traduzido, sem slug).
+ *
+ * Exceção parcial: `ignorar`. O valor continua sendo o rótulo traduzido (compat
+ * com perfis existentes), mas o pipeline precisa RECONHECER as opções prontas
+ * pra (a) não tratá-las como termo de filtro literal e (b) aplicar a regra de
+ * "Notícias internacionais". Por isso os chips moram aqui, com slug interno.
  */
 
 export type ContextoSlug = 'profession' | 'study' | 'hobby' | 'curiosity';
@@ -92,4 +97,40 @@ export function contextoOptions(locale: Locale): { value: string; label: string 
 
 export function frequenciaOptions(locale: Locale): { value: string; label: string }[] {
   return FREQUENCIA_SLUGS.map((s) => ({ value: s, label: FREQUENCIA_LABEL[s][locale] }));
+}
+
+// --- ignorar: opções prontas (chips) ---------------------------------------
+
+export type IgnorarPresetSlug = 'basic' | 'international' | 'tutorials' | 'opinion';
+
+const IGNORAR_PRESET_SLUGS: readonly IgnorarPresetSlug[] = ['basic', 'international', 'tutorials', 'opinion'];
+
+const IGNORAR_PRESET_LABEL: Record<IgnorarPresetSlug, Record<Locale, string>> = {
+  basic: { pt: 'Conteúdo muito básico', en: 'Overly basic content', es: 'Contenido muy básico' },
+  international: { pt: 'Notícias internacionais', en: 'International news', es: 'Noticias internacionales' },
+  tutorials: { pt: 'Tutoriais passo a passo', en: 'Step-by-step tutorials', es: 'Tutoriales paso a paso' },
+  opinion: { pt: 'Opinião e polêmica', en: 'Opinion & controversy', es: 'Opinión y polémica' },
+};
+
+/** Chips do `ignorar` no idioma (o valor salvo é o próprio rótulo). */
+export function ignorarPresetChips(locale: Locale): string[] {
+  return IGNORAR_PRESET_SLUGS.map((s) => IGNORAR_PRESET_LABEL[s][locale]);
+}
+
+/** Reconhece uma opção pronta do `ignorar` em QUALQUER idioma (o usuário pode
+ *  ter feito o onboarding em outro). Texto livre → null. */
+export function ignorarPresetSlug(value: string | null | undefined): IgnorarPresetSlug | null {
+  if (!value) return null;
+  const v = value.trim().toLowerCase();
+  for (const slug of IGNORAR_PRESET_SLUGS) {
+    for (const loc of ['pt', 'en', 'es'] as Locale[]) {
+      if (IGNORAR_PRESET_LABEL[slug][loc].toLowerCase() === v) return slug;
+    }
+  }
+  return null;
+}
+
+/** O usuário marcou essa opção pronta (em qualquer idioma)? */
+export function hasIgnorarPreset(values: string[] | null | undefined, slug: IgnorarPresetSlug): boolean {
+  return (values ?? []).some((v) => ignorarPresetSlug(v) === slug);
 }

@@ -70,7 +70,6 @@ async function main() {
     topicos: profileRow.topicos ?? [],
     topicos_busca: profileRow.topicos_busca ?? undefined,
     referencias: profileRow.referencias ?? [],
-    formatos: profileRow.formatos ?? [],
     ignorar: profileRow.ignorar ?? [],
     frequencia: profileRow.frequencia ?? '',
     horario: profileRow.horario ?? '8h',

@@ -11,7 +11,6 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
     objetivo: [],
     topicos: [],
     referencias: [],
-    formatos: [],
     ignorar: [],
     frequencia: 'daily',
     horario: '8h',

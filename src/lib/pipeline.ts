@@ -9,15 +9,17 @@ import { renderEmailHtml } from './email-template';
 import type { Profile, Briefing, BriefingItem, EmailOutput } from './types';
 import { frequenciaParaJanela } from './types';
 import { normalizeLocale, type Locale } from './i18n';
+import { hasIgnorarPreset, ignorarPresetSlug } from './onboarding-options';
 
 /** Domínios de qualidade em português por idioma. ~100 fontes: Brasil,
  *  Portugal/lusofonia e internacionais com edição em pt. O índice `news` da
  *  Tavily é global/inglês por padrão — pra usuários pt isso devolve lixo dos EUA
  *  sem restrição. en/es ficam globais (sem lista).
  *  Mantenha sincronizado com DOMAIN_CATALOG em domain-derivation.ts. */
-const DOMAINS_BY_LOCALE: Partial<Record<Locale, string[]>> = {
-  pt: [
-    // Notícia geral / Política (30)
+/** Veículos BRASILEIROS. Separados dos estrangeiros/lusófonos porque a regra
+ *  "Notícias internacionais" do `ignorar` usa SÓ esta parte como lista permitida. */
+const PT_DOMAINS_BR: string[] = [
+    // Notícia geral / Política (29)
     'g1.globo.com', 'oglobo.globo.com', 'uol.com.br', 'folha.uol.com.br',
     'estadao.com.br', 'cnnbrasil.com.br', 'terra.com.br', 'metropoles.com',
     'r7.com', 'band.uol.com.br', 'cartacapital.com.br', 'gazetadopovo.com.br',
@@ -26,13 +28,6 @@ const DOMAINS_BY_LOCALE: Partial<Record<Locale, string[]>> = {
     'nexojornal.com.br', 'theintercept.com.br', 'antagonista.com.br',
     'crusoe.com.br', 'jota.info', 'brasil247.com', 'brasildefato.com.br',
     'revistapiaui.com.br', 'noticias.r7.com', 'epoca.globo.com',
-    'bbc.com/portuguese',
-    // Mundo / Lusofonia (19)
-    'dw.com/pt-br', 'rfi.fr/br', 'sputniknewsbrasil.com.br', 'rt.com/brasil',
-    'observador.pt', 'publico.pt', 'expresso.pt', 'cnnportugal.iol.pt',
-    'sicnoticias.pt', 'rtp.pt', 'tsf.pt', 'dn.pt', 'jornaldenegocios.pt',
-    'eco.sapo.pt', 'jornaleconomico.pt', 'visao.pt', 'noticiasaominuto.com',
-    'verangola.co.ao', 'ionline.pt',
     // Esporte (11)
     'ge.globo.com', 'lance.com.br', 'espn.com.br', 'trivela.com.br',
     'sportv.globo.com', 'cbf.com.br', 'futebolinterior.com.br',
@@ -53,7 +48,21 @@ const DOMAINS_BY_LOCALE: Partial<Record<Locale, string[]>> = {
     'adorocinema.com', 'inovasocial.com.br', 'megacurioso.com.br',
     'minhavida.com.br', 'rollingstone.com.br', 'gshow.globo.com', 'b9.com.br',
     'spotniks.com', 'hypeness.com.br', 'contigo.uol.com.br',
-  ],
+];
+
+/** Veículos estrangeiros com edição em português + Portugal/lusofonia. */
+const PT_DOMAINS_WORLD: string[] = [
+    // Mundo / Lusofonia (20)
+    'bbc.com/portuguese',
+    'dw.com/pt-br', 'rfi.fr/br', 'sputniknewsbrasil.com.br', 'rt.com/brasil',
+    'observador.pt', 'publico.pt', 'expresso.pt', 'cnnportugal.iol.pt',
+    'sicnoticias.pt', 'rtp.pt', 'tsf.pt', 'dn.pt', 'jornaldenegocios.pt',
+    'eco.sapo.pt', 'jornaleconomico.pt', 'visao.pt', 'noticiasaominuto.com',
+    'verangola.co.ao', 'ionline.pt',
+];
+
+const DOMAINS_BY_LOCALE: Partial<Record<Locale, string[]>> = {
+  pt: [...PT_DOMAINS_BR, ...PT_DOMAINS_WORLD],
 };
 
 export interface PipelineUsage {
@@ -95,6 +104,116 @@ export function normalizeTitleForDedup(s: string): string {
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+// --- `ignorar`: filtros determinísticos (antes do LLM) ----------------------
+//
+// O prompt já manda a IA respeitar o `ignorar`, mas isso é probabilístico. Aqui
+// fica a parte que dá pra GARANTIR em código, aplicada ao pool de candidatos
+// ANTES da curadoria (o LLM nem vê o item e escolhe outro — mesmo padrão do
+// `excludeUrls`). Os estilos ("Conteúdo muito básico", "Opinião e polêmica"...)
+// continuam só com a IA: palavra-chave não reconhece estilo.
+
+/** Frase maior que isso é descrição ("conteúdo raso de coach"), não assunto:
+ *  match literal quase nunca acontece, então fica só com a IA. */
+const IGNORE_TERM_MAX_WORDS = 3;
+const IGNORE_TERM_MIN_CHARS = 3;
+
+/** Termos LITERAIS do `ignorar`: só o texto livre (opções prontas ficam de
+ *  fora), quebrado em vírgula/ponto-e-vírgula, normalizado (sem acento/caixa),
+ *  com 3+ caracteres e até 3 palavras. Sem duplicata. */
+export function ignoreTermsFromProfile(
+  ignorar: string[] | null | undefined,
+  ownInterests: string[] = [],
+): string[] {
+  // Termo que aparece dentro de um tópico/tema do próprio usuário (ignorar
+  // "política" + tópico "política monetária") é contraditório: o filtro estrito
+  // derrubaria as notícias do tópico dele. Esses ficam só com a IA.
+  const interests = ownInterests.map((i) => ` ${normalizeTitleForDedup(i ?? '')} `);
+  const out = new Set<string>();
+  for (const raw of ignorar ?? []) {
+    if (!raw || ignorarPresetSlug(raw)) continue;
+    for (const part of raw.split(/[,;]/)) {
+      const term = normalizeTitleForDedup(part);
+      if (term.length < IGNORE_TERM_MIN_CHARS) continue;
+      if (term.split(' ').length > IGNORE_TERM_MAX_WORDS) continue;
+      if (interests.some((i) => i.includes(` ${term} `))) continue;
+      out.add(term);
+    }
+  }
+  return [...out];
+}
+
+/** Remove resultados cujo TÍTULO contém um termo ignorado como palavra inteira
+ *  ("cripto" não derruba "criptografia"). Só o título: o trecho cita muita coisa
+ *  de passagem e bloquearia demais. */
+export function filterIgnoredResults<T extends { title: string }>(
+  results: T[],
+  terms: string[],
+): { kept: T[]; removed: number } {
+  if (terms.length === 0) return { kept: results, removed: 0 };
+  const padded = terms.map((t) => ` ${t} `);
+  const kept = results.filter((r) => {
+    const title = ` ${normalizeTitleForDedup(r.title)} `;
+    return !padded.some((t) => title.includes(t));
+  });
+  return { kept, removed: results.length - kept.length };
+}
+
+/** Domínios BRASILEIROS conhecidos pra regra "Notícias internacionais" — serve
+ *  pros veículos BR que NÃO são `.br` (exame.com, metropoles.com...); todo `.br`
+ *  já passa direto em `isAllowedHost`. = parte BR da lista estática + derivados
+ *  do perfil que não sejam estrangeiros (sem caminho, fora da lista mundo, sem
+ *  TLD lusófono de fora). */
+export function brazilianDomainAllowlist(derived: string[] | null | undefined): string[] {
+  const world = new Set(PT_DOMAINS_WORLD);
+  const extra = (derived ?? []).filter(
+    (d) => d && !d.includes('/') && !world.has(d) && !/\.(pt|ao|mz|cv)$/i.test(d),
+  );
+  return [...new Set([...PT_DOMAINS_BR, ...extra])];
+}
+
+const hostMatches = (host: string, domain: string): boolean => {
+  const d = domain.toLowerCase().replace(/^www\./, '').split('/')[0];
+  return host === d || host.endsWith(`.${d}`);
+};
+
+/** O resultado vem de veículo brasileiro? Ordem importa:
+ *  1. host de veículo estrangeiro conhecido → não (vem antes porque
+ *     `sputniknewsbrasil.com.br` é `.br` mas é estrangeiro);
+ *  2. qualquer `.br` → sim (Serper traz MUITO regional/nicho fora da lista:
+ *     correiobraziliense, em.com.br, .gov.br...);
+ *  3. senão, só se estiver na lista (pega os BR `.com`: exame, metropoles...).
+ *  `null` = não dá pra saber (redirect do Google News RSS, URL inválida) —
+ *  quem chama mantém o item. */
+export function isAllowedHost(url: string, allowlist: string[]): boolean | null {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+  if (!host || host === 'news.google.com') return null;
+  if (PT_DOMAINS_WORLD.some((d) => hostMatches(host, d))) return false;
+  if (host.endsWith('.br')) return true;
+  return allowlist.some((d) => hostMatches(host, d));
+}
+
+/** Regra "Notícias internacionais" (só pt): mantém só veículos brasileiros.
+ *  SUAVE de propósito — se sobrarem menos de `min` resultados, não aplica (o
+ *  histórico do produto mostra que email vazio é pior que um item de fora; o
+ *  prompt ainda segura o assunto). Item de origem desconhecida fica. */
+export function filterInternationalSources<T extends { url: string }>(
+  results: T[],
+  allowlist: string[],
+  min: number,
+): { kept: T[]; removed: number; foreign: number; applied: boolean } {
+  const kept = results.filter((r) => isAllowedHost(r.url, allowlist) !== false);
+  const foreign = results.length - kept.length;
+  if (foreign === 0 || kept.length < min) {
+    return { kept: results, removed: 0, foreign, applied: false };
+  }
+  return { kept, removed: foreign, foreign, applied: true };
 }
 
 /**
@@ -153,6 +272,8 @@ export async function generateBriefing(
     throw new Error('curate: nenhuma query de busca derivada do perfil');
   }
 
+  const ignoreInternational = locale === 'pt' && hasIgnorarPreset(profile.ignorar, 'international');
+
   const searchTavily = async (): Promise<SearchResult[]> => {
     const restrictedDomains = resolveDomains(profile, locale);
     let res = await tavilySearchMany(queries, {
@@ -164,7 +285,9 @@ export async function generateBriefing(
     // Fallback: busca restrita a domínios (pt) veio MUITO pouco → refaz SEM
     // restrição (global) e mescla (preferência BR primeiro). Só dispara quando
     // faltou conteúdo de verdade — nicho internacional não tem cobertura BR.
-    if (restrictedDomains && res.length < janela.itemsMin) {
+    // Quem pediu pra ignorar "Notícias internacionais" não quer a busca global
+    // (que traz veículo estrangeiro): fica com o que a restrição BR achou.
+    if (restrictedDomains && res.length < janela.itemsMin && !ignoreInternational) {
       console.warn(
         `[curate] busca restrita a domínios devolveu ${res.length} (< itemsMin ${janela.itemsMin}) — refazendo SEM restrição (fallback global)`,
       );
@@ -228,6 +351,40 @@ export async function generateBriefing(
     const removed = before - rawResults.length;
     if (removed > 0) {
       console.log(`[curate] dedup: ${removed} resultado(s) já enviado(s) removido(s) (${rawResults.length} restantes)`);
+    }
+  }
+
+  // --- `ignorar` determinístico: antes do /extract (não gasta crédito com o
+  //     que vai ser descartado) e antes do LLM (ele escolhe outro no lugar). ---
+  const ignoreTerms = ignoreTermsFromProfile(profile.ignorar, [
+    ...(profile.topicos ?? []),
+    ...(profile.topicos_busca ?? []),
+    ...(profile.tema ?? []),
+  ]);
+  if (ignoreTerms.length > 0) {
+    const { kept, removed } = filterIgnoredResults(rawResults, ignoreTerms);
+    rawResults = kept;
+    if (removed > 0) {
+      console.log(
+        `[curate] ignorar: ${removed} resultado(s) com termo ignorado no título removido(s) [${ignoreTerms.join(', ')}] (${rawResults.length} restantes)`,
+      );
+    }
+  }
+  if (ignoreInternational) {
+    const intl = filterInternationalSources(
+      rawResults,
+      brazilianDomainAllowlist(profile.dominios_busca),
+      janela.itemsMin,
+    );
+    if (intl.applied) {
+      rawResults = intl.kept;
+      console.log(
+        `[curate] ignorar internacionais: ${intl.removed} resultado(s) de veículo de fora removido(s) (${rawResults.length} restantes)`,
+      );
+    } else if (intl.foreign > 0) {
+      console.warn(
+        `[curate] ignorar internacionais: ${intl.foreign} resultado(s) de veículo de fora MANTIDO(s) — filtrar deixaria < itemsMin ${janela.itemsMin}; o prompt segura o assunto`,
+      );
     }
   }
 

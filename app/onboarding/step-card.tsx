@@ -135,7 +135,7 @@ export function StepCard({
         </div>
       )}
 
-      {/* Caso 5: CHIPS-FIRST (tema, contexto, objetivo, formatos, ignorar, frequencia) */}
+      {/* Caso 5: CHIPS-FIRST (tema, contexto, objetivo, ignorar, frequencia) */}
       {!question.multiline && !loading && !isSingleFreeText && !question.inputFirst && (
         <ChipsFirstLayout
           value={value}

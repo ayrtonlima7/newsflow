@@ -161,7 +161,6 @@ async function processDeliveries(
           topicos_busca: profile.topicos_busca ?? undefined,
           dominios_busca: profile.dominios_busca ?? undefined,
           referencias: profile.referencias ?? [],
-          formatos: profile.formatos ?? [],
           ignorar: profile.ignorar ?? [],
           frequencia: profile.frequencia ?? '',
           horario: profile.horario ?? '8h',

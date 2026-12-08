@@ -74,9 +74,6 @@ export function ConfirmCard({
             <ChipList items={profile.referencias} />
           </Row>
         )}
-        <Row label={t('confirm.formats')}>
-          <ChipList items={profile.formatos} />
-        </Row>
         {profile.ignorar.length > 0 && (
           <Row label={t('confirm.ignore')}>
             <ChipList items={profile.ignorar} muted />

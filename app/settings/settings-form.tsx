@@ -132,7 +132,6 @@ export function SettingsForm({ initial, isActive: initialActive }: Props) {
                         descricao_livre: values.descricao_livre,
                         objetivo: values.objetivo,
                         referencias: values.referencias,
-                        formatos: values.formatos,
                         ignorar: values.ignorar,
                       }),
                     regenerating,

@@ -19,7 +19,6 @@ type Answers = {
   objetivo: string[];
   topicos: string[];
   referencias: string[];
-  formatos: string[];
   ignorar: string[];
   frequencia: string;
   horario: string;
@@ -33,7 +32,6 @@ const empty: Answers = {
   objetivo: [],
   topicos: [],
   referencias: [],
-  formatos: [],
   ignorar: [],
   frequencia: '',
   horario: '',
@@ -165,7 +163,6 @@ export function OnboardingWizard({ userEmail }: { userEmail: string }) {
           descricao_livre: answers.descricao_livre,
           objetivo: answers.objetivo,
           referencias: answers.referencias,
-          formatos: answers.formatos,
           ignorar: answers.ignorar,
         });
         if (error) setTopicsError(error);
@@ -197,7 +194,6 @@ export function OnboardingWizard({ userEmail }: { userEmail: string }) {
       objetivo: answers.objetivo,
       topicos: answers.topicos,
       referencias: answers.referencias,
-      formatos: answers.formatos,
       ignorar: answers.ignorar,
       frequencia: answers.frequencia,
       horario: answers.horario || '8h',
@@ -239,7 +235,6 @@ export function OnboardingWizard({ userEmail }: { userEmail: string }) {
                   descricao_livre: answers.descricao_livre,
                   objetivo: answers.objetivo,
                   referencias: answers.referencias,
-                  formatos: answers.formatos,
                   ignorar: answers.ignorar,
                 }),
               regenerating,

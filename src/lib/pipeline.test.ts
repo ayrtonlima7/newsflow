@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { filterByFreshness, dedupeItems, sortByRecencyDesc, sanitizeCorpo, sortForDisplay, reabsorbFromGrace, normalizeTitleForDedup } from './pipeline';
+import {
+  filterByFreshness, dedupeItems, sortByRecencyDesc, sanitizeCorpo, sortForDisplay, reabsorbFromGrace, normalizeTitleForDedup,
+  ignoreTermsFromProfile, filterIgnoredResults, brazilianDomainAllowlist, isAllowedHost, filterInternationalSources,
+} from './pipeline';
 import type { BriefingItem } from './types';
 
 function item(titulo: string, data_publicacao: string): BriefingItem {
@@ -178,5 +181,134 @@ describe('dedupeItems', () => {
       it_('https://a.com/2', 'Notícia dois'),
     ]);
     expect(out).toHaveLength(2);
+  });
+});
+
+describe('ignoreTermsFromProfile', () => {
+  it('pega só o texto livre — opções prontas (em qualquer idioma) ficam de fora', () => {
+    expect(
+      ignoreTermsFromProfile(['Conteúdo muito básico', 'International news', 'BBB', 'Política']),
+    ).toEqual(['bbb', 'politica']);
+  });
+
+  it('quebra em vírgula/ponto-e-vírgula, normaliza e tira duplicata', () => {
+    expect(ignoreTermsFromProfile(['Cripto, apostas; CRIPTO'])).toEqual(['cripto', 'apostas']);
+  });
+
+  it('descarta termo curto demais e frase longa (descrição, não assunto)', () => {
+    expect(ignoreTermsFromProfile(['TI', 'conteúdo raso de coach motivacional', 'Copa do Mundo'])).toEqual([
+      'copa do mundo',
+    ]);
+  });
+
+  it('pula termo contido num tópico/tema do próprio usuário (contraditório → fica com a IA)', () => {
+    expect(ignoreTermsFromProfile(['política', 'BBB'], ['Política monetária', 'Tecnologia'])).toEqual(['bbb']);
+  });
+
+  it('vazio/undefined → nenhum termo', () => {
+    expect(ignoreTermsFromProfile(undefined)).toEqual([]);
+    expect(ignoreTermsFromProfile(['', '  '])).toEqual([]);
+  });
+});
+
+describe('filterIgnoredResults', () => {
+  const r = (title: string) => ({ title });
+
+  it('remove título que contém o termo como palavra inteira, ignorando acento/caixa', () => {
+    const { kept, removed } = filterIgnoredResults(
+      [r('Eleição: POLÍTICA fiscal em debate'), r('Nova IA da Google'), r('Bets e apostas esportivas')],
+      ['politica', 'apostas'],
+    );
+    expect(kept.map((x) => x.title)).toEqual(['Nova IA da Google']);
+    expect(removed).toBe(2);
+  });
+
+  it('não derruba palavra que só CONTÉM o termo (cripto ≠ criptografia)', () => {
+    const { kept } = filterIgnoredResults([r('Criptografia pós-quântica chega ao Chrome')], ['cripto']);
+    expect(kept).toHaveLength(1);
+  });
+
+  it('casa termo de várias palavras', () => {
+    const { removed } = filterIgnoredResults([r('Ingressos da Copa do Mundo esgotam')], ['copa do mundo']);
+    expect(removed).toBe(1);
+  });
+
+  it('sem termos → devolve tudo', () => {
+    const list = [r('a'), r('b')];
+    expect(filterIgnoredResults(list, [])).toEqual({ kept: list, removed: 0 });
+  });
+});
+
+describe('brazilianDomainAllowlist / isAllowedHost', () => {
+  it('inclui veículos BR e exclui os estrangeiros/lusófonos da lista estática', () => {
+    const allow = brazilianDomainAllowlist(undefined);
+    expect(allow).toContain('g1.globo.com');
+    expect(allow).toContain('exame.com');
+    expect(allow).not.toContain('publico.pt');
+    expect(allow).not.toContain('bbc.com/portuguese');
+  });
+
+  it('aproveita derivados do perfil, menos os de fora', () => {
+    const allow = brazilianDomainAllowlist(['novosite.com.br', 'observador.pt', 'dw.com/pt-br', 'jornal.co.ao']);
+    expect(allow).toContain('novosite.com.br');
+    expect(allow).not.toContain('observador.pt');
+    expect(allow).not.toContain('dw.com/pt-br');
+    expect(allow).not.toContain('jornal.co.ao');
+  });
+
+  it('casa por sufixo de host e tira www', () => {
+    const allow = ['globo.com', 'exame.com'];
+    expect(isAllowedHost('https://g1.globo.com/tec/x.html', allow)).toBe(true);
+    expect(isAllowedHost('https://www.exame.com/x', allow)).toBe(true);
+    expect(isAllowedHost('https://naoexame.com/x', allow)).toBe(false);
+    expect(isAllowedHost('https://www.reuters.com/x', allow)).toBe(false);
+  });
+
+  it('qualquer .br passa mesmo fora da lista (regional, governo)', () => {
+    expect(isAllowedHost('https://www.correiobraziliense.com.br/x', [])).toBe(true);
+    expect(isAllowedHost('https://agenciagov.ebc.gov.br/x', [])).toBe(true);
+  });
+
+  it('veículo estrangeiro conhecido cai mesmo sendo .br ou estando na lista', () => {
+    expect(isAllowedHost('https://sputniknewsbrasil.com.br/x', [])).toBe(false);
+    expect(isAllowedHost('https://www.publico.pt/x', ['publico.pt'])).toBe(false);
+  });
+
+  it('entrada da lista com www também casa', () => {
+    expect(isAllowedHost('https://exame.com/x', ['www.exame.com'])).toBe(true);
+  });
+
+  it('redirect do Google News ou URL inválida → null (não dá pra saber)', () => {
+    expect(isAllowedHost('https://news.google.com/rss/articles/abc', ['g1.globo.com'])).toBeNull();
+    expect(isAllowedHost('nao-e-url', ['g1.globo.com'])).toBeNull();
+  });
+});
+
+describe('filterInternationalSources', () => {
+  const allow = ['g1.globo.com', 'exame.com'];
+  const u = (url: string) => ({ url });
+
+  it('remove veículo estrangeiro e mantém BR + origem desconhecida', () => {
+    const res = filterInternationalSources(
+      [u('https://g1.globo.com/a'), u('https://www.reuters.com/b'), u('https://news.google.com/rss/c'), u('https://exame.com/d')],
+      allow,
+      2,
+    );
+    expect(res.applied).toBe(true);
+    expect(res.removed).toBe(1);
+    expect(res.kept.map((x) => x.url)).toEqual(['https://g1.globo.com/a', 'https://news.google.com/rss/c', 'https://exame.com/d']);
+  });
+
+  it('é SUAVE: não aplica se sobrariam menos que o mínimo', () => {
+    const list = [u('https://g1.globo.com/a'), u('https://www.reuters.com/b'), u('https://www.nytimes.com/c')];
+    const res = filterInternationalSources(list, allow, 2);
+    expect(res.applied).toBe(false);
+    expect(res.kept).toBe(list);
+    expect(res.foreign).toBe(2);
+  });
+
+  it('nada estrangeiro → não aplica, nada removido', () => {
+    const res = filterInternationalSources([u('https://g1.globo.com/a')], allow, 1);
+    expect(res).toMatchObject({ applied: false, removed: 0, foreign: 0 });
   });
 });

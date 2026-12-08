@@ -1,4 +1,4 @@
-import type { Briefing } from './types';
+import type { Briefing, BriefingItem } from './types';
 import { HTML_LANG, INTL_LOCALE, type Locale } from './i18n';
 
 /** Strings fixas do email (chrome) por idioma. O conteúdo (assunto/intro/corpo)
@@ -15,6 +15,8 @@ const CHROME: Record<Locale, {
   footerContact: string;
   footer: string;
   titleFallback: string;
+  quickHits: string;
+  whyItMatters: string;
 }> = {
   pt: {
     readSource: 'Ler na fonte →',
@@ -28,6 +30,8 @@ const CHROME: Record<Locale, {
     footerContact: 'Críticas, sugestões ou problemas? Fale com a gente:',
     footer: 'Você recebe esses emails porque configurou seu perfil no NewsFlow.',
     titleFallback: 'Seu resumo',
+    quickHits: 'Rápidas',
+    whyItMatters: 'Por que importa',
   },
   en: {
     readSource: 'Read at source →',
@@ -41,6 +45,8 @@ const CHROME: Record<Locale, {
     footerContact: 'Feedback, suggestions or issues? Reach out:',
     footer: 'You receive these emails because you set up your profile on NewsFlow.',
     titleFallback: 'Your briefing',
+    quickHits: 'Quick hits',
+    whyItMatters: 'Why it matters',
   },
   es: {
     readSource: 'Leer en la fuente →',
@@ -54,6 +60,8 @@ const CHROME: Record<Locale, {
     footerContact: '¿Críticas, sugerencias o problemas? Escríbenos:',
     footer: 'Recibes estos emails porque configuraste tu perfil en NewsFlow.',
     titleFallback: 'Tu resumen',
+    quickHits: 'Breves',
+    whyItMatters: 'Por qué importa',
   },
 };
 
@@ -111,6 +119,11 @@ interface ThemeTokens {
   divider: string;
   helpful: string;
   footer: string;
+  /** Rótulo da seção do destaque + barra dos tópicos. */
+  accent: string;
+  /** Caixa do "por que importa". */
+  boxBg: string;
+  boxBorder: string;
 }
 
 const THEMES: Record<EmailTheme, ThemeTokens> = {
@@ -118,11 +131,13 @@ const THEMES: Record<EmailTheme, ThemeTokens> = {
     bodyBg: '#F8FAFC', cardBg: '#ffffff', cardBorder: '#E2E8F0',
     intro: '#0F172A', title: '#0F172A', meta: '#64748B', body: '#334155',
     link: '#4F46E5', divider: '#E2E8F0', helpful: '#64748B', footer: '#94A3B8',
+    accent: '#4F46E5', boxBg: '#EEF2FF', boxBorder: '#C7D2FE',
   },
   dark: {
     bodyBg: '#0F172A', cardBg: '#1E293B', cardBorder: '#334155',
     intro: '#E2E8F0', title: '#F1F5F9', meta: '#64748B', body: '#94A3B8',
     link: '#818CF8', divider: '#334155', helpful: '#64748B', footer: '#64748B',
+    accent: '#818CF8', boxBg: '#1E1B4B', boxBorder: '#3730A3',
   },
 };
 
@@ -153,30 +168,99 @@ export function renderEmailHtml(
   const c = THEMES[resolveTheme(opts.theme)];
   const intro = briefing.intro?.trim() ?? '';
 
-  const itemsHtml = briefing.itens
-    .map((item, idx) => {
-      const titulo = esc(item.titulo);
-      const fonte = esc(item.fonte);
-      const data = formatItemDate(item.data_publicacao, locale);
-      // fonte · data (a data só aparece quando válida)
-      const meta = data ? `${fonte} &middot; ${esc(data)}` : fonte;
-      const url = item.url; // já validada
-      // Link de compartilhamento → página pública /n/[briefingId]/[idx] (issue #6).
-      // Só quando há briefingId (entrega real); no preview do CLI fica sem.
-      const shareLink = opts.briefingId
-        ? `<span style="margin:0 10px;color:${c.meta};">·</span><a href="${SITE_URL}/n/${opts.briefingId}/${idx}?utm_source=email&amp;utm_medium=share" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.shareItem}</a>`
-        : '';
-      return `
+  // Fase 1: destaques (notícia completa e estruturada) no topo, depois o bloco
+  // de rápidas. Item sem `formato` = briefing antigo → layout de bloco único.
+  // O índice usado no link de compartilhamento é SEMPRE o do array original
+  // (a página /n/[id]/[index] lê por ele), por isso carregamos `idx` junto.
+  const indexed = briefing.itens.map((item, idx) => ({ item, idx }));
+  const rapidas = indexed.filter(({ item }) => item.formato === 'rapida');
+  const blocos = indexed.filter(({ item }) => item.formato !== 'rapida');
+
+  const metaOf = (item: BriefingItem): string => {
+    const fonte = esc(item.fonte);
+    const data = formatItemDate(item.data_publicacao, locale);
+    return data ? `${fonte} &middot; ${esc(data)}` : fonte; // fonte · data (data só quando válida)
+  };
+  // Link de compartilhamento → página pública /n/[briefingId]/[idx] (issue #6).
+  // Só quando há briefingId (entrega real); no preview do CLI fica sem.
+  const shareLinkOf = (idx: number): string =>
+    opts.briefingId
+      ? `<span style="margin:0 10px;color:${c.meta};">·</span><a href="${SITE_URL}/n/${opts.briefingId}/${idx}?utm_source=email&amp;utm_medium=share" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.shareItem}</a>`
+      : '';
+  const linksOf = (item: BriefingItem, idx: number): string =>
+    `<a href="${item.url}" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.readSource}</a>${shareLinkOf(idx)}`;
+
+  const renderDestaque = (item: BriefingItem, idx: number): string => {
+    const secao = item.secao
+      ? `<p style="margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${c.accent};">${esc(item.secao)}</p>`
+      : '';
+    const subtitulo = item.subtitulo
+      ? `<p style="margin:0 0 10px 0;font-size:16px;line-height:1.5;color:${c.intro};">${esc(item.subtitulo)}</p>`
+      : '';
+    const paragrafos = (item.paragrafos ?? [])
+      .map((p) => `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.7;color:${c.body};">${esc(p)}</p>`)
+      .join('');
+    const topicos = (item.topicos ?? []).length
+      ? `<div style="margin:4px 0 16px 0;padding:2px 0 2px 14px;border-left:3px solid ${c.accent};">${(item.topicos ?? [])
+          .map(
+            (tp) =>
+              `<p style="margin:0 0 8px 0;font-size:15px;line-height:1.6;color:${c.body};"><strong style="color:${c.title};">${esc(tp.rotulo)}:</strong> ${esc(tp.texto)}</p>`,
+          )
+          .join('')}</div>`
+      : '';
+    const fechamento = item.fechamento
+      ? `<div style="margin:0 0 16px 0;padding:12px 16px;border-radius:10px;background:${c.boxBg};border:1px solid ${c.boxBorder};">
+          <p style="margin:0 0 4px 0;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:${c.accent};">${t.whyItMatters}</p>
+          <p style="margin:0;font-size:15px;line-height:1.6;color:${c.intro};">${esc(item.fechamento)}</p>
+        </div>`
+      : '';
+    return `
+      <div style="margin:0 0 32px 0;padding:0 0 32px 0;border-bottom:1px solid ${c.divider};">
+        ${secao}
+        <h2 style="margin:0 0 8px 0;font-size:21px;line-height:1.3;font-weight:700;">
+          <a href="${item.url}" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${esc(item.titulo)}</a>
+        </h2>
+        ${subtitulo}
+        <p style="margin:0 0 16px 0;font-size:12px;color:${c.meta};text-transform:uppercase;letter-spacing:0.04em;">${metaOf(item)}</p>
+        ${paragrafos}${topicos}${fechamento}
+        ${linksOf(item, idx)}
+      </div>`;
+  };
+
+  // Legado (sem `formato`): o layout de antes da fase 1, bloco único de texto.
+  const renderLegado = (item: BriefingItem, idx: number): string => `
       <div style="margin:0 0 28px 0;padding:0 0 28px 0;border-bottom:1px solid ${c.divider};">
         <h2 style="margin:0 0 8px 0;font-size:18px;line-height:1.35;font-weight:600;">
-          <a href="${url}" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${titulo}</a>
+          <a href="${item.url}" style="color:${c.title};text-decoration:none;" target="_blank" rel="noopener">${esc(item.titulo)}</a>
         </h2>
-        <p style="margin:0 0 10px 0;font-size:12px;color:${c.meta};text-transform:uppercase;letter-spacing:0.04em;">${meta}</p>
+        <p style="margin:0 0 10px 0;font-size:12px;color:${c.meta};text-transform:uppercase;letter-spacing:0.04em;">${metaOf(item)}</p>
         <p style="margin:0 0 14px 0;font-size:15px;line-height:1.65;color:${c.body};">${corpoToHtml(item.corpo)}</p>
-        <a href="${url}" style="font-size:14px;font-weight:600;color:${c.link};text-decoration:none;" target="_blank" rel="noopener">${t.readSource}</a>${shareLink}
+        ${linksOf(item, idx)}
       </div>`;
-    })
+
+  const blocosHtml = blocos
+    .map(({ item, idx }) => (item.formato === 'destaque' ? renderDestaque(item, idx) : renderLegado(item, idx)))
     .join('\n');
+
+  const rapidasHtml = rapidas.length
+    ? `
+      <div style="margin:0 0 32px 0;padding:0 0 24px 0;border-bottom:1px solid ${c.divider};">
+        <p style="margin:0 0 16px 0;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${c.accent};">${t.quickHits}</p>
+        ${rapidas
+          .map(
+            ({ item }) => `
+        <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:${c.body};">
+          <span style="color:${c.accent};font-weight:700;">&rarr;</span>
+          <a href="${item.url}" style="color:${c.title};text-decoration:none;font-weight:700;" target="_blank" rel="noopener">${esc(item.titulo)}.</a>
+          ${esc(item.corpo)}
+          <span style="font-size:12px;color:${c.meta};white-space:nowrap;">(${metaOf(item)})</span>
+        </p>`,
+          )
+          .join('')}
+      </div>`
+    : '';
+
+  const itemsHtml = `${blocosHtml}${rapidasHtml}`;
 
   // Data da edição no header (formato amigável; vazio se ausente/inválida).
   const headerDate = formatItemDate(briefing.data_referencia, locale);

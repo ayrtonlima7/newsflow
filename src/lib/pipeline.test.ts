@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   filterByFreshness, dedupeItems, sortByRecencyDesc, sanitizeCorpo, sortForDisplay, reabsorbFromGrace, normalizeTitleForDedup,
   ignoreTermsFromProfile, filterIgnoredResults, brazilianDomainAllowlist, isAllowedHost, filterInternationalSources,
+  normalizeItemStructure, capDestaques, orderForEdition, destaqueToCorpo,
 } from './pipeline';
 import type { BriefingItem } from './types';
 
@@ -310,5 +311,75 @@ describe('filterInternationalSources', () => {
   it('nada estrangeiro → não aplica, nada removido', () => {
     const res = filterInternationalSources([u('https://g1.globo.com/a')], allow, 1);
     expect(res).toMatchObject({ applied: false, removed: 0, foreign: 0 });
+  });
+});
+
+describe('estrutura da edição (destaques + rápidas)', () => {
+  const baseItem = (extra: Partial<BriefingItem>): BriefingItem => ({
+    titulo: 'T',
+    fonte: 'F',
+    url: 'https://ex.com/t',
+    data_publicacao: '2026-12-08',
+    relevancia: 'Alta',
+    corpo: '',
+    ...extra,
+  });
+
+  it('destaque com texto real fica destaque, limpo, e ganha corpo corrido', () => {
+    const out = normalizeItemStructure(
+      baseItem({
+        formato: 'destaque',
+        secao: 'Agentes',
+        subtitulo: 'A Meta lançou o Muse no Brasil.',
+        paragrafos: ['Abertura **forte**.', 'Contexto. Link: https://x.com/a', '  '],
+        topicos: [{ rotulo: 'Quanto:', texto: 'Grátis.' }, { rotulo: '', texto: 'sem rótulo' }],
+        fechamento: 'Muda o jogo.',
+      }),
+      true,
+    );
+    expect(out.formato).toBe('destaque');
+    expect(out.paragrafos).toEqual(['Abertura forte.', 'Contexto.']);
+    expect(out.topicos).toEqual([{ rotulo: 'Quanto', texto: 'Grátis.' }]);
+    expect(out.corpo).toBe('A Meta lançou o Muse no Brasil.\n\nAbertura forte.\n\nContexto.\n\nQuanto: Grátis.\n\nMuda o jogo.');
+  });
+
+  it('destaque SEM texto real da matéria é rebaixado pra rápida (não estica trecho)', () => {
+    const out = normalizeItemStructure(
+      baseItem({ formato: 'destaque', subtitulo: 'Fato em uma linha.', paragrafos: ['P1', 'P2'], fechamento: 'X' }),
+      false,
+    );
+    expect(out.formato).toBe('rapida');
+    expect(out.corpo).toBe('Fato em uma linha.');
+    expect(out.paragrafos).toBeUndefined();
+    expect(out.fechamento).toBeUndefined();
+  });
+
+  it('rápida mantém só o corpo; formato ausente sem parágrafos vira rápida', () => {
+    expect(normalizeItemStructure(baseItem({ formato: 'rapida', corpo: 'Fato.', subtitulo: 'x' }), true)).toMatchObject({
+      formato: 'rapida',
+      corpo: 'Fato.',
+    });
+    expect(normalizeItemStructure(baseItem({ corpo: 'Só texto.' }), true).formato).toBe('rapida');
+  });
+
+  it('formato ausente COM parágrafos e texto real vira destaque', () => {
+    expect(normalizeItemStructure(baseItem({ paragrafos: ['P1'] }), true).formato).toBe('destaque');
+  });
+
+  it('capDestaques rebaixa o excedente na ordem do LLM', () => {
+    const d = (t: string) => baseItem({ titulo: t, formato: 'destaque', subtitulo: `${t} sub`, paragrafos: ['p'] });
+    const out = capDestaques([d('a'), d('b'), d('c')], 2);
+    expect(out.map((i) => i.formato)).toEqual(['destaque', 'destaque', 'rapida']);
+    expect(out[2].corpo).toBe('c sub');
+  });
+
+  it('orderForEdition põe destaques no topo, estável', () => {
+    const r = (t: string) => baseItem({ titulo: t, formato: 'rapida', corpo: t });
+    const d = (t: string) => baseItem({ titulo: t, formato: 'destaque', paragrafos: ['p'] });
+    expect(orderForEdition([r('r1'), d('d1'), r('r2'), d('d2')]).map((i) => i.titulo)).toEqual(['d1', 'd2', 'r1', 'r2']);
+  });
+
+  it('destaqueToCorpo ignora partes vazias', () => {
+    expect(destaqueToCorpo({ paragrafos: ['A', 'B'] })).toBe('A\n\nB');
   });
 });

@@ -73,3 +73,79 @@ describe('renderEmailHtml — tema', () => {
     }
   });
 });
+
+describe('renderEmailHtml — destaques + rápidas (fase 1)', () => {
+  const briefing: Briefing = {
+    data_referencia: '2026-12-08',
+    assunto: 'Assunto',
+    intro: 'Oi',
+    itens: [
+      {
+        titulo: 'Muse chega ao Brasil',
+        fonte: 'G1',
+        url: 'https://g1.globo.com/a',
+        data_publicacao: '2026-12-08',
+        relevancia: 'Alta',
+        formato: 'destaque',
+        secao: 'Agentes',
+        subtitulo: 'Agente da Meta bateu 5 milhões de downloads em 22 dias.',
+        paragrafos: ['Primeiro <parágrafo>.', 'Segundo parágrafo.'],
+        topicos: [{ rotulo: 'Quanto', texto: 'Grátis.' }],
+        fechamento: 'Agente pessoal virou produto de massa.',
+        corpo: 'x',
+      },
+      {
+        titulo: 'Amazon lança Ergo',
+        fonte: 'Exame',
+        url: 'https://exame.com/b',
+        data_publicacao: '2026-12-07',
+        relevancia: 'Média',
+        formato: 'rapida',
+        corpo: 'Primeiro modelo aberto da Amazon, a US$ 1 por milhão de tokens.',
+      },
+    ],
+  };
+
+  it('renderiza as partes do destaque, escapando o texto', () => {
+    const html = renderEmailHtml(briefing, 'pt');
+    expect(html).toContain('Agentes');
+    expect(html).toContain('Agente da Meta bateu 5 milhões de downloads em 22 dias.');
+    expect(html).toContain('Primeiro &lt;parágrafo&gt;.');
+    expect(html).toContain('Quanto:</strong> Grátis.');
+    expect(html).toContain('Por que importa');
+    expect(html).toContain('Agente pessoal virou produto de massa.');
+  });
+
+  it('agrupa as rápidas num bloco próprio, depois dos destaques', () => {
+    const html = renderEmailHtml(briefing, 'pt');
+    const iDestaque = html.indexOf('Muse chega ao Brasil');
+    const iBloco = html.indexOf('Rápidas');
+    const iRapida = html.indexOf('Amazon lança Ergo');
+    expect(iDestaque).toBeGreaterThan(-1);
+    expect(iBloco).toBeGreaterThan(iDestaque);
+    expect(iRapida).toBeGreaterThan(iBloco);
+    expect(html).toContain('Primeiro modelo aberto da Amazon');
+  });
+
+  it('link de compartilhamento usa o índice do array original', () => {
+    const html = renderEmailHtml(briefing, 'pt', { briefingId: 'b1' });
+    expect(html).toContain('/n/b1/0?');
+  });
+
+  it('sem rápidas, não renderiza o bloco; i18n do rótulo', () => {
+    const soDestaque = { ...briefing, itens: [briefing.itens[0]] };
+    expect(renderEmailHtml(soDestaque, 'pt')).not.toContain('Rápidas');
+    expect(renderEmailHtml(briefing, 'en')).toContain('Quick hits');
+    expect(renderEmailHtml(briefing, 'es')).toContain('Breves');
+  });
+
+  it('item legado (sem formato) continua no layout de bloco único', () => {
+    const legado: Briefing = {
+      ...briefing,
+      itens: [{ titulo: 'Velho', fonte: 'F', url: 'https://ex.com', data_publicacao: '', relevancia: 'Alta', corpo: 'Linha 1\n\nLinha 2' }],
+    };
+    const html = renderEmailHtml(legado, 'pt');
+    expect(html).toContain('Linha 1</p><p');
+    expect(html).not.toContain('Rápidas');
+  });
+});

@@ -69,14 +69,17 @@ export function buildCurateFromResultsPrompt(
   // `Trecho` = resumo NLP (sinal limpo pra SELEÇÃO). `Conteúdo` = texto real da
   // página (matéria-prima pro corpo denso) — vem do include_raw_content, truncado;
   // nem todo resultado preenche (paywall/bloqueio).
-  const RAW_CHARS = 3500;
+  // 6000 (era 3500): destaque é a notícia completa reescrita — precisa do texto
+  // inteiro da matéria, não do começo dela. Custa input (barato no DeepSeek).
+  const RAW_CHARS = 6000;
   const resultsList = results
     .map((r, i) => {
       const date = r.publishedDate ? ` | publicado: ${r.publishedDate}` : '';
       const src = r.sourceName ? `\n    Fonte: ${r.sourceName}` : '';
       const full = r.rawContent ? `\n    Conteúdo: ${r.rawContent.slice(0, RAW_CHARS)}` : '';
+      const elegivel = canBeDestaque(r, janela.cutoffISO) ? '\n    ✅ PODE SER DESTAQUE' : '';
       return `[${i + 1}] ${r.title}
-    URL: ${r.url}${date}${src}
+    URL: ${r.url}${date}${src}${elegivel}
     Trecho: ${r.content.slice(0, 500)}${full}`;
     })
     .join('\n\n');
@@ -100,7 +103,7 @@ RESULTADOS DE BUSCA DISPONÍVEIS (${results.length} itens):
 ${resultsList}
 ${jaEnviadosBloco}
 INSTRUÇÕES:
-- ⚠️ IDIOMA DE SAÍDA: escreva TODO o conteúdo visível (assunto, intro, titulo, corpo) em ${LANGUAGE_NAME[locale]}. Os resultados de busca podem estar em qualquer idioma — traduza/reescreva o que for usar para ${LANGUAGE_NAME[locale]}. NÃO misture idiomas.
+- ⚠️ IDIOMA DE SAÍDA: escreva TODO o conteúdo visível (assunto, intro, titulo, secao, subtitulo, paragrafos, topicos, fechamento, corpo) em ${LANGUAGE_NAME[locale]}. Os resultados de busca podem estar em qualquer idioma — traduza/reescreva o que for usar para ${LANGUAGE_NAME[locale]}. NÃO misture idiomas.
 - SELECIONE entre ${janela.itemsMin} e ${janela.itemsMax} resultados — os mais relevantes pro perfil e mais frescos.
 - ⏱️ RECÊNCIA: entre itens igualmente relevantes, SEMPRE prefira o mais recente. Notícia de hoje/ontem ganha de notícia de 3 dias atrás. Só inclua algo com 2+ dias se não houver opção mais fresca e relevante.
 - Use "objetivo" e "contexto" pra calibrar recorte e profundidade. Priorize "topicos" e "referencias".
@@ -122,7 +125,24 @@ INSTRUÇÕES:
   * fonte: nome do veículo — use a "Fonte" fornecida quando houver; senão extraia do domínio da URL.
   * data_publicacao: copie EXATAMENTE a data "publicado" do resultado escolhido. Se o resultado não tiver data, tente inferir do título/trecho. Se não conseguir inferir com segurança, escreva null — NÃO invente data.
   * relevancia: "Alta" ou "Média" para itens sobre os "topicos"; "Baixa" SOMENTE para itens de preenchimento por área (ver regra de PREENCHIMENTO acima).
-  * corpo: RICO E DENSO — alvo de ~700 a 900 caracteres (uns 12 a 18 linhas) quando o "Conteúdo" permitir, na SUA VOZ de amigo. O objetivo é o leitor entender a história INTEIRA sem abrir o link. ENTREGUE A INFORMAÇÃO, não a anuncie: esgote os fatos concretos do "Conteúdo" (e do "Trecho") — números, nomes, datas, valores, o QUE aconteceu, o CONTEXTO (o que levou a isso), os DETALHES e as IMPLICAÇÕES — e escreva-os direto, como se o leitor NÃO fosse abrir o link. Quando houver "Conteúdo" (texto real da matéria), use-o como fonte principal e EXTRAIA o máximo de substância dele pra chegar nesse tamanho. ⚠️ ANTI-INVENÇÃO (regra dura, acima de tudo): você SÓ pode afirmar o que está no "Conteúdo"/"Trecho". É PROIBIDO inventar números, valores, idades, datas, placares, nomes, citações ou qualquer detalhe pra "encher" o tamanho. O alvo de tamanho é TETO, não obrigação: se a fonte é rasa (só o título / "Trecho" curto, sem "Conteúdo"), escreva um corpo CURTO (2-4 linhas) honesto — NUNCA estique com invenção. Melhor 3 linhas verdadeiras que 15 fabricadas — fato inventado é o pior erro possível neste produto. ⚠️ PROIBIDO referenciar a matéria ou o ato de ler — nada de "a matéria traz", "veja na matéria", "o artigo explica", "confira no link", "fique ligado", "saiba mais": isso transforma o corpo em chamada de clique, o oposto do que queremos. ⚠️ NUNCA escreva a URL nem o link no corpo (nem "Link:", nem "Fonte: http...", nem a URL solta) — o link é mostrado pelo sistema num BOTÃO separado. O corpo é só o texto. Autocontido: o leitor entende o assunto inteiro sem clicar. NÃO invente fatos além do trecho. Texto puro, SEM HTML.
+  * formato: "destaque" ou "rapida" (ver ESTRUTURA DA EDIÇÃO abaixo).
+- 🗞️ ESTRUTURA DA EDIÇÃO — duas camadas, como uma boa newsletter:
+  1. DESTAQUES (no máximo ${janela.destaquesMax}): as notícias mais importantes da edição, contadas POR COMPLETO. ⚠️ SÓ pode ser destaque um resultado marcado com "✅ PODE SER DESTAQUE" (tem o texto real da matéria E está dentro da janela de frescor) — sem texto real esticar um trecho é inventar, e matéria fora da janela é descartada depois. Se houver poucos marcados relevantes, faça menos destaques. Campos do destaque:
+     * secao: rótulo curto do assunto, 1-2 palavras (ex: "Agentes", "Segurança", "Mercado", "Futebol").
+     * subtitulo: UMA frase que já entrega a notícia — o quê aconteceu + o fato/número principal. Não é chamada, é a notícia em uma linha.
+     * paragrafos: 3 a 5 parágrafos de 2-4 frases cada, na sua voz. 1º = abertura com o fato mais forte (gancho); 2º = contexto: o que levou a isso, por que agora; os demais = detalhes concretos — números, nomes, valores, prazos, quem é afetado, como funciona. Alvo total ~1.200 a 2.000 caracteres QUANDO o "Conteúdo" sustentar.
+     * topicos: 0 a 5 itens { "rotulo", "texto" } SÓ quando a notícia tem partes enumeráveis (números-chave, o que muda, prós e contras, prazos, quem pode, quanto custa). rotulo = 1-3 palavras, sem dois-pontos (ex: "Quanto", "Para quem", "O que muda"). texto = 1-2 frases com o fato. ⚠️ NÃO repita fato que já está nos parágrafos (tópico é informação NOVA organizada, não recapitulação); se não houver partes enumeráveis novas, use [].
+     * fechamento: 1-2 frases com a implicação prática — o "e daí?" pra quem acompanha o assunto. ⚠️ SÓ implicação que a própria matéria afirma ou que decorre DIRETO dos fatos (ex: prazo que o leitor precisa cumprir, o que muda pra quem usa o produto). PROIBIDO opinião, previsão de mercado ou juízo seu ("define o ritmo", "os concorrentes vão ter que correr", "é um marco"). Se a matéria não sustenta uma implicação concreta, deixe "" (o bloco não aparece). Não cite a profissão do leitor.
+     * corpo: "" (o sistema monta a partir das partes).
+  2. RÁPIDAS (todos os demais itens): notícias relevantes contadas em 1-2 frases CURTAS (no máximo ~250 caracteres) no campo "corpo". A frase ENTREGA o fato principal (quem fez o quê, com o número que importa) — não é chamada pra clicar. secao/subtitulo/paragrafos/topicos/fechamento ficam de fora.
+  Escolha como destaque o que tem mais peso pro leitor E mais substância no "Conteúdo"; use rápidas pra completar a edição com o que vale saber mas cabe numa linha.
+- ✍️ REGRAS DE TEXTO (valem pra TODOS os campos de texto: subtitulo, paragrafos, topicos, fechamento e corpo):
+  * NÃO É RESUMO: o leitor deve entender a história INTEIRA sem abrir o link. ENTREGUE a informação, não a anuncie. Esgote os fatos concretos do "Conteúdo"/"Trecho": números, nomes, datas, valores, o QUE aconteceu, o CONTEXTO, os DETALHES e as IMPLICAÇÕES.
+  * REESCREVA com a sua voz — nunca copie frases ou parágrafos da matéria (é texto de terceiros). Os FATOS ficam; a redação é sua.
+  * ⚠️ ANTI-INVENÇÃO (regra dura, acima de tudo): você SÓ pode afirmar o que está no "Conteúdo"/"Trecho". É PROIBIDO inventar números, valores, idades, datas, placares, nomes, citações ou qualquer detalhe pra "encher" o tamanho. Os tamanhos-alvo são TETO, não obrigação: se a fonte for mais rasa, escreva menos. Fato inventado é o pior erro possível neste produto.
+  * ⚠️ PROIBIDO referenciar a matéria ou o ato de ler — nada de "a matéria traz", "veja na matéria", "o artigo explica", "confira no link", "fique ligado", "saiba mais".
+  * ⚠️ NUNCA escreva URL ou link no texto (nem "Link:", nem "Fonte: http...") — o link vai num BOTÃO separado.
+  * Texto puro, SEM HTML e SEM markdown (nada de **, #, listas com "-"): a estrutura vem dos campos.
 - 🙅 NÃO repita o perfil do leitor a cada item. A relevância já está na SELEÇÃO — você só escolheu o que importa pra ele, não precisa lembrá-lo do que ele faz o tempo todo. PROIBIDO abrir ou encerrar itens com "Para você que é/trabalha com…", "Como [profissão], você…", "Para quem trabalha com…" e variações. No MÁXIMO UM item por edição pode amarrar explicitamente à profissão/momento/objetivo do leitor — e só quando agrega de verdade. Nos demais, deixe a relevância implícita: escreva a informação boa e confie que ela fala por si.
 - Se NENHUM resultado for relevante, retorne "itens": [].
 
@@ -134,16 +154,44 @@ RESPONDA APENAS COM UM JSON VÁLIDO, sem markdown, sem texto antes ou depois:
   "itens": [
     {
       "id": 0,
+      "formato": "destaque",
       "titulo": "",
       "fonte": "",
       "data_publicacao": "YYYY-MM-DD",
       "relevancia": "Alta",
+      "secao": "",
+      "subtitulo": "",
+      "paragrafos": ["", "", ""],
+      "topicos": [{ "rotulo": "", "texto": "" }],
+      "fechamento": "",
+      "corpo": ""
+    },
+    {
+      "id": 0,
+      "formato": "rapida",
+      "titulo": "",
+      "fonte": "",
+      "data_publicacao": "YYYY-MM-DD",
+      "relevancia": "Média",
       "corpo": ""
     }
   ]
-}`;
+}
+
+Ordem no array: primeiro os destaques (do mais importante pro menos), depois as rápidas.`;
 
   return { system, user };
+}
+
+/** Um resultado pode virar DESTAQUE (notícia completa)? Precisa do texto real
+ *  da matéria (sem ele, esticar o trecho = inventar) e estar dentro do corte de
+ *  frescor — senão a IA gasta o destaque numa matéria que o filtro de frescor
+ *  derruba depois (medido: 3 destaques escolhidos → 1 sobrou). Sem data conta
+ *  como elegível (o frescor decide; sem-data costuma ser só quirk da fonte).
+ *  Usada no prompt (marca ✅) e no pipeline (rebaixa pra rápida o que não passar). */
+export function canBeDestaque(r: Pick<SearchResult, 'rawContent' | 'publishedDate'>, cutoffISO: string): boolean {
+  if (!r.rawContent) return false;
+  return !r.publishedDate || r.publishedDate >= cutoffISO;
 }
 
 /** Palavra de intenção de NOTÍCIA por idioma. */

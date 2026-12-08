@@ -1,5 +1,5 @@
 import { getProvider, extractJson } from './providers';
-import { buildCurateFromResultsPrompt, buildSearchQueries } from '../prompts/curate';
+import { buildCurateFromResultsPrompt, buildSearchQueries, canBeDestaque } from '../prompts/curate';
 import { calculateCost } from './pricing';
 import { validateSelectedLeniently, type DroppedItem } from './url-validation';
 import { tavilySearchMany, tavilyExtract, type SearchResult } from './search';
@@ -461,25 +461,34 @@ export async function generateBriefing(
   }
   const briefing = extractJson<Briefing>(result.text);
 
-  // --- Sanitiza o corpo: tira qualquer URL/link que o LLM tenha enfiado no texto
-  //     (o link vai num botão separado no template). Trava à prova de LLM. ---
-  for (const item of briefing.itens ?? []) {
-    if (item?.corpo) item.corpo = sanitizeCorpo(item.corpo);
-  }
+  // (A sanitização dos textos — tirar URL/link que o LLM enfiou — agora roda
+  //  dentro de normalizeItemStructure, campo a campo, na resolução por id abaixo.)
 
   // --- Resolução por ÍNDICE (anti-alucinação): o LLM escolhe pelo número [N] do
   //     resultado (id), não copiando URL — isso elimina o erro de copiar URLs
   //     longas (redirects do Google News/RSS) que antes caíam como "alucinadas".
   //     O código resolve id → resultado real e preenche url/fonte/data dali
   //     (ground truth). Item com id inválido é descartado. ---
-  const beforeCount = briefing.itens.length;
-  briefing.itens = briefing.itens.filter((item) => {
-    const id = (item as { id?: number }).id;
+  const beforeCount = (briefing.itens ?? []).length;
+  let emptyDropped = 0;
+  let destaquesRebaixados = 0;
+  briefing.itens = (briefing.itens ?? []).flatMap((raw) => {
+    const id = (raw as { id?: number }).id;
     const src =
       typeof id === 'number' && id >= 1 && id <= rawResults.length ? rawResults[id - 1] : undefined;
     if (!src) {
-      console.warn(`[curate] item descartado (id inválido: ${JSON.stringify(id)}): "${item.titulo}"`);
-      return false;
+      console.warn(`[curate] item descartado (id inválido: ${JSON.stringify(id)}): "${raw.titulo}"`);
+      return [];
+    }
+    // Estrutura (fase 1): valida destaque × rápida. Destaque só com texto REAL
+    // da matéria e dentro do frescor (canBeDestaque) — senão é rebaixado pra
+    // rápida. Também limpa URL/markdown de todos os campos de texto.
+    const item = normalizeItemStructure(raw, canBeDestaque(src, janela.cutoffISO));
+    if (raw.formato === 'destaque' && item.formato !== 'destaque') destaquesRebaixados++;
+    if (!item.corpo) {
+      emptyDropped++;
+      console.warn(`[curate] item descartado (sem texto): "${item.titulo}"`);
+      return [];
     }
     item.url = src.url;
     if (src.sourceName) item.fonte = src.sourceName; // fonte real (ex: <source> do RSS)
@@ -488,9 +497,14 @@ export async function generateBriefing(
     // vira sem-data e o frescor decide. Mata o "evergreen datado de hoje".
     item.data_publicacao = src.publishedDate ?? '';
     delete (item as { id?: number }).id;
-    return true;
+    return [item];
   });
-  const hallucinatedUrlsDropped = beforeCount - briefing.itens.length;
+  const hallucinatedUrlsDropped = beforeCount - briefing.itens.length - emptyDropped;
+  // Teto de destaques (o LLM às vezes passa do pedido): o excedente vira rápida.
+  briefing.itens = capDestaques(briefing.itens, janela.destaquesMax);
+  if (destaquesRebaixados > 0) {
+    console.warn(`[curate] ${destaquesRebaixados} destaque(s) rebaixado(s) pra rápida (sem texto real da matéria ou fora do frescor)`);
+  }
 
   // --- Dedup DENTRO do briefing: o LLM às vezes repete a mesma matéria (URL
   //     idêntica) ou a mesma notícia por fontes diferentes (título quase igual).
@@ -582,11 +596,15 @@ export async function generateBriefing(
     }
   }
 
-  briefing.itens = kept.map((item) => ({ ...item, urlStatus: 'verified' as const }));
+  // Destaques no topo, rápidas embaixo (ordem estável: dentro de cada grupo
+  // vale a ordem de exibição já calculada). O índice final é o que a página de
+  // compartilhamento usa (/n/[id]/[index]), então a ordem tem de ser a do email.
+  briefing.itens = orderForEdition(kept).map((item) => ({ ...item, urlStatus: 'verified' as const }));
+  const nDestaques = briefing.itens.filter((i) => i.formato === 'destaque').length;
 
   const cost = calculateCost(provider.model, result.usage);
   console.log(
-    `[curate] final: ${briefing.itens.length} item(s) | search→${rawResults.length}, IA selecionou→${beforeCount}, alucinadas→${hallucinatedUrlsDropped}, dup→${dupDropped}, stale→${trulyStale.length}, reabsorvidos→${reabsorbed.length}, sem-data-dropados→${undatedDropped}, link-morto→${deadDropped.length}`,
+    `[curate] final: ${briefing.itens.length} item(s) (${nDestaques} destaque(s) + ${briefing.itens.length - nDestaques} rápida(s)) | search→${rawResults.length}, IA selecionou→${beforeCount}, alucinadas→${hallucinatedUrlsDropped}, dup→${dupDropped}, stale→${trulyStale.length}, reabsorvidos→${reabsorbed.length}, sem-data-dropados→${undatedDropped}, link-morto→${deadDropped.length}`,
   );
 
   return {
@@ -703,6 +721,94 @@ export function sortForDisplay(itens: BriefingItem[]): BriefingItem[] {
   const main = sortByRecencyDesc(itens.filter((i) => i.relevancia !== 'Baixa'));
   const fill = sortByRecencyDesc(itens.filter((i) => i.relevancia === 'Baixa'));
   return [...main, ...fill];
+}
+
+// --- Estrutura da edição (fase 1): destaques + rápidas ----------------------
+
+/** Limpa um campo de texto vindo do LLM: só string, sem URL/link, sem markdown
+ *  de ênfase/título (a estrutura vem dos campos, não de símbolos). */
+function cleanText(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  return sanitizeCorpo(v)
+    // "… Link: https://…" no meio da linha: a URL some no sanitize, sobra o rótulo
+    .replace(/\s*\b(link|url|fonte)\s*:\s*$/i, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .trim();
+}
+
+/** Versão corrida de um destaque (compat: preview, meta da página de share, dedup). */
+export function destaqueToCorpo(item: Pick<BriefingItem, 'subtitulo' | 'paragrafos' | 'topicos' | 'fechamento'>): string {
+  return [
+    item.subtitulo,
+    ...(item.paragrafos ?? []),
+    ...(item.topicos ?? []).map((t) => `${t.rotulo}: ${t.texto}`),
+    item.fechamento,
+  ]
+    .filter((x): x is string => Boolean(x && x.trim()))
+    .join('\n\n');
+}
+
+/** Converte qualquer item em rápida: 1 texto curto, sem os campos de destaque. */
+function toRapida(item: BriefingItem): BriefingItem {
+  const { secao: _s, subtitulo, paragrafos, topicos: _t, fechamento: _f, formato: _fm, corpo, ...base } = item;
+  const texto = (item.formato === 'destaque' ? subtitulo || paragrafos?.[0] : corpo) || subtitulo || paragrafos?.[0] || corpo || '';
+  return { ...base, formato: 'rapida', corpo: texto };
+}
+
+/**
+ * Valida a estrutura que o LLM devolveu pra um item e limpa os textos.
+ * - Destaque exige parágrafos E texto real da matéria (`hasFullText`); sem isso
+ *   é rebaixado pra rápida — esticar um trecho curto é como nasce fato inventado.
+ * - Formato ausente/desconhecido: com parágrafos → destaque; senão → rápida.
+ * - Tópicos: até 5, rótulo sem dois-pontos, descarta os vazios.
+ */
+export function normalizeItemStructure(item: BriefingItem, hasFullText: boolean): BriefingItem {
+  const paragrafos = Array.isArray(item.paragrafos) ? item.paragrafos.map(cleanText).filter(Boolean) : [];
+  const topicos = Array.isArray(item.topicos)
+    ? item.topicos
+        .map((t) => ({ rotulo: cleanText(t?.rotulo).replace(/\s*:\s*$/, ''), texto: cleanText(t?.texto) }))
+        .filter((t) => t.rotulo && t.texto)
+        .slice(0, 5)
+    : [];
+  const subtitulo = cleanText(item.subtitulo);
+  const fechamento = cleanText(item.fechamento);
+  const secao = cleanText(item.secao).slice(0, 30);
+  const corpo = cleanText(item.corpo);
+
+  const wantsDestaque = item.formato === 'destaque' || (item.formato !== 'rapida' && paragrafos.length > 0);
+  if (wantsDestaque && hasFullText && paragrafos.length > 0) {
+    const { secao: _s, subtitulo: _st, paragrafos: _p, topicos: _t, fechamento: _f, formato: _fm, corpo: _c, ...base } = item;
+    const destaque: BriefingItem = {
+      ...base,
+      formato: 'destaque',
+      ...(secao ? { secao } : {}),
+      ...(subtitulo ? { subtitulo } : {}),
+      paragrafos,
+      topicos,
+      ...(fechamento ? { fechamento } : {}),
+      corpo: '',
+    };
+    destaque.corpo = destaqueToCorpo(destaque);
+    return destaque;
+  }
+  return toRapida({ ...item, formato: wantsDestaque ? 'destaque' : 'rapida', subtitulo, paragrafos, corpo });
+}
+
+/** Mantém no máximo `max` destaques (na ordem do LLM = importância); o
+ *  excedente vira rápida. */
+export function capDestaques(itens: BriefingItem[], max: number): BriefingItem[] {
+  let n = 0;
+  return itens.map((it) => {
+    if (it.formato !== 'destaque') return it;
+    n++;
+    return n <= max ? it : toRapida(it);
+  });
+}
+
+/** Destaques primeiro, depois o resto; ordem estável dentro de cada grupo. */
+export function orderForEdition(itens: BriefingItem[]): BriefingItem[] {
+  return [...itens.filter((i) => i.formato === 'destaque'), ...itens.filter((i) => i.formato !== 'destaque')];
 }
 
 /**

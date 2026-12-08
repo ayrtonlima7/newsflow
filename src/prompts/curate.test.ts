@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSearchQueries, withNewsIntent } from './curate';
+import { buildSearchQueries, withNewsIntent, canBeDestaque } from './curate';
 import type { Profile } from '../lib/types';
 
 function makeProfile(overrides: Partial<Profile> = {}): Profile {
@@ -84,5 +84,18 @@ describe('buildSearchQueries', () => {
   it('ignora tópicos vazios/whitespace', () => {
     const p = makeProfile({ topicos: ['Botafogo', '   ', ''] });
     expect(buildSearchQueries(p, 'pt')).toEqual(['Botafogo notícias']);
+  });
+});
+
+describe('canBeDestaque', () => {
+  it('exige texto real da matéria', () => {
+    expect(canBeDestaque({ rawContent: undefined, publishedDate: '2026-12-08' }, '2026-12-07')).toBe(false);
+    expect(canBeDestaque({ rawContent: 'texto', publishedDate: '2026-12-08' }, '2026-12-07')).toBe(true);
+  });
+
+  it('fora do corte de frescor não pode; no limite e sem data pode', () => {
+    expect(canBeDestaque({ rawContent: 'texto', publishedDate: '2026-12-06' }, '2026-12-07')).toBe(false);
+    expect(canBeDestaque({ rawContent: 'texto', publishedDate: '2026-12-07' }, '2026-12-07')).toBe(true);
+    expect(canBeDestaque({ rawContent: 'texto' }, '2026-12-07')).toBe(true);
   });
 });

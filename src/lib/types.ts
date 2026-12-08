@@ -66,9 +66,33 @@ export interface BriefingItem {
   /** Data de publicação do conteúdo no formato YYYY-MM-DD. */
   data_publicacao: string;
   relevancia: Relevancia;
-  /** Corpo já na voz final ("amigo investido"), 6-10 linhas, com a relevância
-   *  pro usuário embutida no texto. É isso que vai pro HTML do email. */
+  /** Texto do item na voz final ("amigo investido").
+   *  - `rapida`: é o próprio texto (1-2 frases que entregam o fato).
+   *  - `destaque`: versão corrida montada pelo pipeline a partir das partes
+   *    estruturadas abaixo (compat: preview, descrição da página de share, dedup).
+   *  - legado (sem `formato`): bloco único, como era antes da fase 1. */
   corpo: string;
+  /** Peso do item na edição. Ausente = item legado (briefings antigos). */
+  formato?: ItemFormato;
+  /** Destaque: rótulo curto da seção ("Agentes", "Segurança"). */
+  secao?: string;
+  /** Destaque: 1 frase que já entrega a notícia. */
+  subtitulo?: string;
+  /** Destaque: abertura → contexto → detalhes, um parágrafo por posição. */
+  paragrafos?: string[];
+  /** Destaque: partes enumeráveis com rótulo ("Quanto", "Para quem"...). */
+  topicos?: ItemTopico[];
+  /** Destaque: a implicação prática ("por que importa"). */
+  fechamento?: string;
+}
+
+/** Destaque = notícia completa e estruturada (só com texto real da matéria);
+ *  rápida = 1-2 frases com o fato. Ver fase 1 em docs (CLAUDE.md). */
+export type ItemFormato = 'destaque' | 'rapida';
+
+export interface ItemTopico {
+  rotulo: string;
+  texto: string;
 }
 
 export interface Briefing {
@@ -106,6 +130,9 @@ export interface JanelaFrescor {
   cutoffGraceISO: string;
   /** Mínimo de itens pedido ao modelo. Inclui buffer pra validação derrubar alguns. */
   itemsMin: number;
+  /** Teto de DESTAQUES (notícias completas) na edição; o resto vira "rápida".
+   *  Segura o tamanho da resposta da IA (tempo + limite de tokens) e o corte do Gmail. */
+  destaquesMax: number;
   /** Máximo de itens pedido ao modelo. */
   itemsMax: number;
 }
@@ -122,15 +149,18 @@ export function frequenciaParaJanela(frequencia: string): JanelaFrescor {
   let baseDias = 1;
   let itemsMin = 5;
   let itemsMax = 10;
+  let destaquesMax = 3;
 
   if (slug === 'weekly') {
     baseDias = 7;
     itemsMin = 10;
     itemsMax = 15;
+    destaquesMax = 5;
   } else if (slug === 'every3days') {
     baseDias = 3;
     itemsMin = 7;
     itemsMax = 15;
+    destaquesMax = 4;
   }
 
   // `janelaDias` (busca Tavily.days + janela de dedup entre edições): base + folga.
@@ -168,6 +198,7 @@ export function frequenciaParaJanela(frequencia: string): JanelaFrescor {
     cutoffGraceISO,
     itemsMin,
     itemsMax,
+    destaquesMax,
   };
 }
 

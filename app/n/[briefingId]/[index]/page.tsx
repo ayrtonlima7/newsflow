@@ -34,7 +34,8 @@ export async function generateMetadata({
   const { briefingId, index } = await params;
   const item = await getItem(briefingId, index);
   if (!item) return { title: 'NewsFlow' };
-  const desc = (item.corpo ?? '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  // Destaque: o subtítulo já é a notícia em uma frase — melhor descrição de share.
+  const desc = (item.subtitulo || item.corpo || '').replace(/\s+/g, ' ').trim().slice(0, 180);
   return {
     title: `${item.titulo} · NewsFlow`,
     description: desc,
@@ -67,7 +68,9 @@ export default async function SharedItemPage({
   const dict = getDictionary(locale);
   const t = (k: string) => translate(dict, k);
   const data = formatItemDate(item.data_publicacao, locale);
-  const paragraphs = (item.corpo ?? '').trim().split(/\n{2,}/);
+  const isDestaque = item.formato === 'destaque' && (item.paragrafos?.length ?? 0) > 0;
+  // Destaque usa os parágrafos estruturados; rápida/legado continuam no `corpo`.
+  const paragraphs = isDestaque ? (item.paragrafos ?? []) : (item.corpo ?? '').trim().split(/\n{2,}/);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-2xl flex-col gap-8 px-6 py-12">
@@ -81,9 +84,17 @@ export default async function SharedItemPage({
       </header>
 
       <article className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-7 shadow-sm">
+        {isDestaque && item.secao && (
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--color-accent)]">
+            {item.secao}
+          </p>
+        )}
         <h1 className="text-2xl font-bold leading-tight tracking-tight md:text-3xl">
           {item.titulo}
         </h1>
+        {isDestaque && item.subtitulo && (
+          <p className="mt-3 text-base leading-relaxed text-[var(--color-fg)] opacity-90">{item.subtitulo}</p>
+        )}
         <p className="mt-2 text-xs uppercase tracking-[0.04em] text-[var(--color-muted)]">
           {data ? `${item.fonte} · ${data}` : item.fonte}
         </p>
@@ -100,6 +111,25 @@ export default async function SharedItemPage({
             </p>
           ))}
         </div>
+
+        {isDestaque && (item.topicos?.length ?? 0) > 0 && (
+          <div className="mt-4 space-y-2 border-l-[3px] border-[var(--color-accent)] pl-4 text-[15px] leading-relaxed">
+            {item.topicos!.map((tp, i) => (
+              <p key={i}>
+                <strong>{tp.rotulo}:</strong> {tp.texto}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {isDestaque && item.fechamento && (
+          <div className="mt-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3">
+            <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--color-accent)]">
+              {t('share.whyItMatters')}
+            </p>
+            <p className="mt-1 text-[15px] leading-relaxed">{item.fechamento}</p>
+          </div>
+        )}
 
         <a
           href={item.url}

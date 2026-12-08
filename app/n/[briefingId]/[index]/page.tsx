@@ -36,13 +36,15 @@ export async function generateMetadata({
   if (!item) return { title: 'NewsFlow' };
   // Destaque: o subtítulo já é a notícia em uma frase — melhor descrição de share.
   const desc = (item.subtitulo || item.corpo || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  // Foto da matéria (fase 3) vira a prévia do link nas redes; sem ela, a arte padrão.
+  const ogImage = item.imagem_url || '/og-default.png';
   return {
     title: `${item.titulo} · NewsFlow`,
     description: desc,
     openGraph: {
       title: item.titulo,
       description: desc,
-      images: ['/og-default.png'],
+      images: [ogImage],
       type: 'article',
       siteName: 'NewsFlow',
     },
@@ -50,7 +52,7 @@ export async function generateMetadata({
       card: 'summary_large_image',
       title: item.titulo,
       description: desc,
-      images: ['/og-default.png'],
+      images: [ogImage],
     },
   };
 }
@@ -98,6 +100,18 @@ export default async function SharedItemPage({
         <p className="mt-2 text-xs uppercase tracking-[0.04em] text-[var(--color-muted)]">
           {data ? `${item.fonte} · ${data}` : item.fonte}
         </p>
+
+        {isDestaque && item.imagem_url && (
+          <figure className="mt-5">
+            {/* Imagem do site do veículo (hotlink com crédito) — domínio externo
+                variável, então <img> simples em vez de next/image. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={item.imagem_url} alt={item.titulo} className="w-full rounded-xl" loading="lazy" />
+            <figcaption className="mt-2 text-[11px] text-[var(--color-muted)]">
+              {t('share.photoCredit')}: {item.fonte}
+            </figcaption>
+          </figure>
+        )}
 
         <div className="mt-5 space-y-3 text-[15px] leading-relaxed text-[var(--color-fg)]">
           {paragraphs.map((p, i) => (

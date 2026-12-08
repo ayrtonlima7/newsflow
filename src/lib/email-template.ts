@@ -17,6 +17,8 @@ const CHROME: Record<Locale, {
   titleFallback: string;
   quickHits: string;
   whyItMatters: string;
+  /** Crédito da foto do destaque ("Foto: <veículo>"). */
+  photoCredit: string;
 }> = {
   pt: {
     readSource: 'Ler na fonte →',
@@ -32,6 +34,7 @@ const CHROME: Record<Locale, {
     titleFallback: 'Seu resumo',
     quickHits: 'Rápidas',
     whyItMatters: 'Por que importa',
+    photoCredit: 'Foto',
   },
   en: {
     readSource: 'Read at source →',
@@ -47,6 +50,7 @@ const CHROME: Record<Locale, {
     titleFallback: 'Your briefing',
     quickHits: 'Quick hits',
     whyItMatters: 'Why it matters',
+    photoCredit: 'Photo',
   },
   es: {
     readSource: 'Leer en la fuente →',
@@ -62,6 +66,7 @@ const CHROME: Record<Locale, {
     titleFallback: 'Tu resumen',
     quickHits: 'Breves',
     whyItMatters: 'Por qué importa',
+    photoCredit: 'Foto',
   },
 };
 
@@ -300,12 +305,21 @@ export function renderEmailHtml(
           <p class="nf-subtitle" style="margin:0;font-size:16px;line-height:1.65;font-weight:500;color:${c.subtitle};">${esc(item.fechamento)}</p>
         </div>`
       : '';
+    // Foto (fase 3): og:image da matéria, direto do site do veículo, com crédito
+    // e link pra matéria. `width` em ATRIBUTO porque o Outlook ignora largura
+    // em CSS; 542 = largura útil do card (600 − margens − bordas).
+    const foto = item.imagem_url
+      ? `<a href="${item.url}" target="_blank" rel="noopener" style="text-decoration:none;">
+          <img src="${esc(item.imagem_url)}" width="542" alt="${esc(item.titulo)}" style="display:block;width:100%;max-width:542px;height:auto;border:0;border-radius:10px;" />
+        </a>
+        <p class="nf-meta" style="margin:8px 0 22px 0;font-size:11px;color:${c.meta};">${t.photoCredit}: ${esc(item.fonte)}</p>`
+      : '';
     return `
       <div class="nf-divider" style="margin:0 0 40px 0;padding:0 0 36px 0;border-bottom:1px solid ${c.divider};">
         ${secao}${titleH2(item, 26)}
         ${subtitulo}
         ${metaP(item)}
-        ${paragrafos}${topicos}${fechamento}
+        ${foto}${paragrafos}${topicos}${fechamento}
         ${linksOf(item, idx)}
       </div>`;
   };

@@ -89,6 +89,10 @@ export interface BriefingItem {
   topicos?: ItemTopico[];
   /** Destaque: a implicação prática ("por que importa"). */
   fechamento?: string;
+  /** Destaque (fase 3): foto da matéria — o og:image que o próprio veículo
+   *  escolheu, carregada direto do site dele (hotlink, com crédito). Preenchida
+   *  só pelo pipeline (attachDestaqueImages), nunca pela IA. Ausente = sem foto. */
+  imagem_url?: string;
 }
 
 /** Destaque = notícia completa e estruturada (só com texto real da matéria);

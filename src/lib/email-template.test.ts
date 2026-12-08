@@ -167,6 +167,31 @@ describe('edição só de rápidas (modo resumo)', () => {
   });
 });
 
+describe('foto do destaque (fase 3)', () => {
+  const destaque = {
+    titulo: 'Título "X"', fonte: 'CNN Brasil', url: 'https://ex.com/d', data_publicacao: '', relevancia: 'Alta' as const,
+    corpo: 'c', formato: 'destaque' as const, paragrafos: ['Par'],
+  };
+  it('mostra a foto com largura fixa, link pra matéria e crédito do veículo', () => {
+    const html = renderEmailHtml(
+      { data_referencia: '2026-12-08', itens: [{ ...destaque, imagem_url: 'https://cdn.ex.com/f.jpg?w=1&h=2' }] },
+      'pt',
+    );
+    expect(html).toContain('<img src="https://cdn.ex.com/f.jpg?w=1&amp;h=2" width="542" alt="Título &quot;X&quot;"');
+    expect(html).toMatch(/<a href="https:\/\/ex.com\/d"[^>]*>\s*<img/);
+    expect(html).toContain('Foto: CNN Brasil');
+    // a foto vem DEPOIS da fonte·data e ANTES dos parágrafos
+    expect(html.indexOf('<img')).toBeLessThan(html.indexOf('>Par<'));
+  });
+  it('sem imagem_url não há <img> nem crédito; crédito traduzido em en', () => {
+    const sem = renderEmailHtml({ data_referencia: '2026-12-08', itens: [destaque] }, 'pt');
+    expect(sem).not.toContain('<img');
+    expect(sem).not.toContain('Foto:');
+    const en = renderEmailHtml({ data_referencia: '2026-12-08', itens: [{ ...destaque, imagem_url: 'https://cdn.ex.com/f.jpg' }] }, 'en');
+    expect(en).toContain('Photo: CNN Brasil');
+  });
+});
+
 describe('cores, modo escuro e fonte', () => {
   const base: Briefing = { data_referencia: '2026-12-08', assunto: 'A', intro: 'Oi', itens: [] };
 

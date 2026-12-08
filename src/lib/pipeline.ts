@@ -2,6 +2,7 @@ import { getProvider, extractJson } from './providers';
 import { buildCurateFromResultsPrompt, buildSearchQueries, canBeDestaque } from '../prompts/curate';
 import { calculateCost } from './pricing';
 import { validateSelectedLeniently, type DroppedItem } from './url-validation';
+import { attachDestaqueImages } from './og-image';
 import { tavilySearchMany, tavilyExtract, type SearchResult } from './search';
 import { googleNewsSearchMany } from './search-rss';
 import { serperSearchMany } from './search-serper';
@@ -499,6 +500,8 @@ export async function generateBriefing(
     // vira sem-data e o frescor decide. Mata o "evergreen datado de hoje".
     item.data_publicacao = src.publishedDate ?? '';
     delete (item as { id?: number }).id;
+    // Foto só vem do site do veículo (attachDestaqueImages), nunca da IA.
+    delete (item as { imagem_url?: string }).imagem_url;
     return [item];
   });
   const hallucinatedUrlsDropped = beforeCount - briefing.itens.length - emptyDropped;
@@ -586,11 +589,26 @@ export async function generateBriefing(
   // --- Validação LENIENTE só dos selecionados (~7, não 32) ---
   // Tavily já garante URL real; só descartamos link genuinamente morto (404/410/
   // DNS/recusado). 403/401/timeout = mantém (site bloqueia bot mas abre no browser).
+  // Em PARALELO: fotos dos destaques (fase 3) — og:image da matéria, fail-soft
+  // (qualquer dúvida = sem foto). Kill-switch sem deploy: SKIP_IMAGES=1.
   const tValidate = Date.now();
-  const { kept, deadDropped } = await validateSelectedLeniently(freshItems);
+  const skipImages = process.env.SKIP_IMAGES === '1';
+  const [{ kept: keptRaw, deadDropped }, imgs] = await Promise.all([
+    validateSelectedLeniently(freshItems),
+    skipImages
+      ? Promise.resolve(null)
+      : attachDestaqueImages(freshItems).then((r) => {
+          console.log(
+            `[timing] fotos dos destaques (${r.found}/${r.tried} com foto): ${((Date.now() - tValidate) / 1000).toFixed(1)}s | total ${since()}`,
+          );
+          return r;
+        }),
+  ]);
   console.log(
     `[timing] validação leniente (${freshItems.length} links): ${((Date.now() - tValidate) / 1000).toFixed(1)}s | total ${since()}`,
   );
+  const imgByUrl = new Map((imgs?.items ?? []).filter((i) => i.imagem_url).map((i) => [i.url, i.imagem_url!]));
+  const kept = keptRaw.map((it) => (imgByUrl.has(it.url) ? { ...it, imagem_url: imgByUrl.get(it.url) } : it));
   if (deadDropped.length > 0) {
     console.warn(`[curate] ${deadDropped.length} item(s) descartado(s) por link morto:`);
     for (const d of deadDropped) {

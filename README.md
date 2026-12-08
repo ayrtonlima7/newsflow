@@ -5,7 +5,7 @@ seus interesses num onboarding, e recebe — na frequência e horário que escol
 um email com os conteúdos mais relevantes e frescos sobre o que importa pra ele.
 
 Por padrão a edição traz as principais notícias **contadas por inteiro** (destaques,
-sem precisar abrir o link) e o resto em notas rápidas. Quem prefere pode escolher
+com a foto da matéria e sem precisar abrir o link) e o resto em notas rápidas. Quem prefere pode escolher
 **só o resumo** no onboarding ou nas configurações.
 
 A voz do produto é de um "amigo investido": texto denso e autocontido (não
